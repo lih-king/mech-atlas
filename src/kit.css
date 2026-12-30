@@ -136,11 +136,21 @@
   background: #fff;
   color: var(--gk-ink);
   border-radius: 999px;
-  padding: 7px 12px;
+  padding: 8px 12px;
+  min-height: 36px;
   font: inherit;
   font-size: 13px;
   line-height: 1.2;
   cursor: pointer;
+}
+
+.gk-seg-btn:focus-visible,
+.gk-btn:focus-visible,
+.gk-toggle:focus-within,
+.gk-select select:focus-visible,
+.gk-slider input:focus-visible {
+  outline: 2px solid var(--gk-accent);
+  outline-offset: 2px;
 }
 
 .gk-seg-btn:hover {
@@ -519,13 +529,25 @@ input[type="range"] {
     padding: 4px 0 24px;
   }
 
+  .gk-page-title {
+    font-size: 22px;
+  }
+
   .gk-section {
     padding: 14px 12px 12px;
     border-radius: 12px;
   }
 
+  .gk-section-head {
+    gap: 10px;
+  }
+
   .gk-grid {
     grid-template-columns: 1fr;
+  }
+
+  .gk-metrics {
+    grid-template-columns: 1fr 1fr;
   }
 
   .gk-row {

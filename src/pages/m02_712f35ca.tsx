@@ -560,7 +560,7 @@ export default function App() {
           const next = (i + 1) % segs;
           const midA = theta + ((i + 0.5) / segs) * Math.PI * 2;
           const n = rotNormal(Math.cos(midA), Math.sin(midA), 0);
-          if (n.z < -0.15) continue;
+          if (n.z < -0.45) continue;
           const q = [backRing[i], backRing[next], frontRing[next], frontRing[i]];
           const depth = (q[0].z + q[1].z + q[2].z + q[3].z) * 0.25;
           faces.push({
@@ -575,7 +575,7 @@ export default function App() {
           const nb = rotNormal(0, 0, -1);
           const fDepth = frontRing.reduce((acc, p) => acc + p.z, 0) / segs;
           const bDepth = backRing.reduce((acc, p) => acc + p.z, 0) / segs;
-          if (nf.z > -0.05) {
+          if (nf.z > -0.35) {
             faces.push({
               pts: frontRing,
               depth: fDepth,
@@ -584,7 +584,7 @@ export default function App() {
               lineWidth: 0.9,
             });
           }
-          if (nb.z > -0.05) {
+          if (nb.z > -0.35) {
             faces.push({
               pts: [...backRing].reverse(),
               depth: bDepth,
@@ -658,7 +658,7 @@ export default function App() {
           const wnx = lnx * cosT - lny * sinT;
           const wny = lnx * sinT + lny * cosT;
           const n = rotNormal(wnx, wny, 0);
-          if (n.z < -0.18) continue;
+          if (n.z < -0.45) continue;
 
           const q = [backPts[i], backPts[next], frontPts[next], frontPts[i]];
           const depth = (q[0].z + q[1].z + q[2].z + q[3].z) * 0.25;
@@ -675,7 +675,7 @@ export default function App() {
         const frontCenterDepth = toView(cx, 0, halfB).z;
         const backCenterDepth = toView(cx, 0, -halfB).z;
 
-        if (nf.z > 0.01) {
+        if (nf.z > -0.35) {
           faces.push({
             pts: frontPts,
             depth: frontCenterDepth,
@@ -684,7 +684,7 @@ export default function App() {
             lineWidth: 0.9,
           });
         }
-        if (nb.z > 0.01) {
+        if (nb.z > -0.35) {
           faces.push({
             pts: [...backPts].reverse(),
             depth: backCenterDepth,
@@ -742,6 +742,29 @@ export default function App() {
                 stroke: palette.strokeDark,
                 lineWidth: 0.8,
               });
+              const holeFront: Vec3[] = [];
+              const holeBack: Vec3[] = [];
+              for (let s = 0; s < 14; s += 1) {
+                const sa = (s / 14) * Math.PI * 2;
+                holeFront.push(toView(hx + holeR * Math.cos(sa), hy + holeR * Math.sin(sa), halfB));
+                holeBack.push(toView(hx + holeR * Math.cos(sa), hy + holeR * Math.sin(sa), -halfB));
+              }
+              for (let s = 0; s < 14; s += 1) {
+                const next = (s + 1) % 14;
+                const midA = ((s + 0.5) / 14) * Math.PI * 2;
+                const nHole = rotNormal(-Math.cos(midA), -Math.sin(midA), 0);
+                faces.push({
+                  pts: [holeBack[s], holeBack[next], holeFront[next], holeFront[s]],
+                  depth: (holeBack[s].z + holeBack[next].z + holeFront[next].z + holeFront[s].z) * 0.25,
+                  fill: shadeRgb(
+                    [Math.round(bodyRgb[0] * 0.55), Math.round(bodyRgb[1] * 0.55), Math.round(bodyRgb[2] * 0.55)],
+                    nHole.x,
+                    nHole.y,
+                    nHole.z,
+                    0.18,
+                  ),
+                });
+              }
             }
           }
         }

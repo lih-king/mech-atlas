@@ -166,6 +166,14 @@ export function Detail({ num, sidebarOpen, onToggleSidebar, drawerOpen, onDrawer
           ))}
         </div>
 
+        <div className="stage">
+          <ErrorBoundary resetKey={String(num)}>
+            <Suspense fallback={<div className="stage-loading">正在载入三维实验台…</div>}>
+              <Page />
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+
         <section className={`notes-panel${notesOpen ? " is-open" : ""}`}>
           <button
             type="button"
@@ -203,14 +211,6 @@ export function Detail({ num, sidebarOpen, onToggleSidebar, drawerOpen, onDrawer
             </div>
           ) : null}
         </section>
-
-        <div className="stage">
-          <ErrorBoundary resetKey={String(num)}>
-            <Suspense fallback={<div className="stage-loading">正在载入三维实验台…</div>}>
-              <Page />
-            </Suspense>
-          </ErrorBoundary>
-        </div>
       </div>
     </div>
   );

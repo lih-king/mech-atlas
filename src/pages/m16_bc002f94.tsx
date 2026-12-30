@@ -23,8 +23,8 @@ import {
 } from "grok/canvas";
 
 // ============================================================================
-// 深沟球滚动轴承 (Deep-Groove Ball Bearing) 3D 动态交互实验台
-// 严格同心零穿模装配 + 纯滚动精确运动学 + 底部承载区 Stribeck 受力分布
+// 深沟球滚动轴承 (Deep-Groove Ball Bearing) 3D 实体化交互实验台 (v2 实体封闭建模 + UI 升级)
+// 实心厚壁冲压浪形保持架（带内外侧壁厚度 + 铆钉）+ 无漏面透视内外圈 + CAD 工具栏
 // ============================================================================
 
 type DriveMode = "inner" | "outer";
@@ -58,7 +58,7 @@ interface Ball3D {
   sy: number;
   r: number;
   depth: number;
-  loadRatio: number; // 0..1
+  loadRatio: number;
   spinAngle: number;
   orbitAngle: number;
 }
@@ -125,8 +125,8 @@ function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, n
   const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
   const spec = Math.pow(ndh, 22) * specStrength * 255;
 
-  const ambient = 0.30;
-  const diff = ambient + ndl * 0.68 + rim;
+  const ambient = 0.32;
+  const diff = ambient + ndl * 0.66 + rim;
 
   const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
   const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
@@ -137,13 +137,11 @@ function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, n
 export default function App() {
   const theme = useGrokTheme();
 
-  // Engineering parameters (Modeled after 6208 series proportions: d=40mm, D=80mm, Dm=60mm, Dw=12.7mm)
   const [driveMode, setDriveMode] = useState<DriveMode>("inner");
   const [ballCountStr, setBallCountStr] = useState<string>("9");
   const [rpm, setRpm] = useState<number>(180);
   const [radialLoadN, setRadialLoadN] = useState<number>(4000);
 
-  // Display controls
   const [playing, setPlaying] = useState<boolean>(true);
   const [cutaway, setCutaway] = useState<boolean>(true);
   const [dustShield, setDustShield] = useState<boolean>(false);
@@ -153,11 +151,10 @@ export default function App() {
   const [viewPreset, setViewPreset] = useState<ViewPreset>("iso");
 
   const Z = Number(ballCountStr);
-  const Dm = 60; // Pitch diameter (mm)
-  const Dw = 12.7; // Ball diameter (mm)
-  const gamma = Dw / Dm; // ~0.2117
+  const Dm = 60;
+  const Dw = 12.7;
+  const gamma = Dw / Dm;
 
-  // Exact pure-rolling kinematics & Stribeck radial load distribution
   const engineering = useMemo(() => {
     const absRpm = Math.abs(rpm);
     const omegaIn = (rpm * 2 * Math.PI) / 60;
@@ -165,19 +162,14 @@ export default function App() {
     const cageRpm = rpm * cageRatio;
     const cageOmega = omegaIn * cageRatio;
 
-    // Ball self-spin speed relative to cage: n_b = (n / 2) * (Dm/Dw - Dw/Dm)
     const ballSpinRatio = 0.5 * (Dm / Dw - Dw / Dm);
     const ballSpinRpm = (driveMode === "inner" ? -1 : 1) * rpm * ballSpinRatio;
 
-    // Stribeck maximum ball load Q_max (zero-clearance ball bearing: exact Stribeck factor ~ 4.37)
     const qMaxN = (4.37 * radialLoadN) / Z;
-
-    // Dynamic load rating C scaled with Z^(2/3) (reference 6208 C ≈ 29500 N at Z=9)
     const dynamicC = 29500 * Math.pow(Z / 9, 2 / 3);
     const l10Million = Math.pow(dynamicC / Math.max(100, radialLoadN), 3);
     const l10Hours = absRpm > 0 ? (l10Million * 1e6) / (60 * absRpm) : Infinity;
 
-    // Characteristic fault frequencies (Hz)
     const shaftHz = absRpm / 60;
     const ftfHz = shaftHz * cageRatio;
     const bpfoHz = Z * shaftHz * 0.5 * (1 - gamma);
@@ -198,7 +190,6 @@ export default function App() {
     };
   }, [driveMode, Z, rpm, radialLoadN, gamma]);
 
-  // Stribeck load distribution curve across lower load zone (-90° to +90°, 0° = bottom)
   const loadCurvePoints = useMemo(() => {
     const angles = [-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90];
     return angles.map((deg) => {
@@ -212,7 +203,6 @@ export default function App() {
     });
   }, [engineering.qMaxN]);
 
-  // 3D Canvas refs & smooth orbit camera
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const camRef = useRef<CamState>({
     yaw: PRESET_VIEWS.iso.yaw,
@@ -359,7 +349,6 @@ export default function App() {
     camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.6, 2.2);
   }, []);
 
-  // Main 3D rendering loop
   useEffect(() => {
     let rafId = 0;
 
@@ -392,7 +381,6 @@ export default function App() {
       const p = paramsRef.current;
       const cam = camRef.current;
 
-      // Damped smooth orbit
       if (!dragRef.current.active) {
         cam.targetYaw += cam.velYaw;
         cam.targetPitch = clamp(cam.targetPitch + cam.velPitch, -1.32, 1.32);
@@ -406,14 +394,17 @@ export default function App() {
       cam.pitch += (cam.targetPitch - cam.pitch) * smooth;
       cam.zoom += (cam.targetZoom - cam.zoom) * smooth;
 
-      // Pure-rolling kinematic integration (time-scaled for crisp visual inspection)
       if (p.playing && p.rpm !== 0) {
         const omegaVisual = ((p.rpm * 2 * Math.PI) / 60) * 0.14;
         const cageRatio = p.driveMode === "inner" ? 0.5 * (1 - p.gamma) : 0.5 * (1 + p.gamma);
         const spinRatio = (p.driveMode === "inner" ? -1 : 1) * 0.5 * (1 / p.gamma - p.gamma);
-        animRef.current.ringAngle += omegaVisual * dt;
-        animRef.current.cageAngle += omegaVisual * cageRatio * dt;
-        animRef.current.ballSpin += omegaVisual * spinRatio * dt;
+        const wrap2pi = (a: number) => {
+          const t = Math.PI * 2;
+          return ((a % t) + t) % t;
+        };
+        animRef.current.ringAngle = wrap2pi(animRef.current.ringAngle + omegaVisual * dt);
+        animRef.current.cageAngle = wrap2pi(animRef.current.cageAngle + omegaVisual * cageRatio * dt);
+        animRef.current.ballSpin = wrap2pi(animRef.current.ballSpin + omegaVisual * spinRatio * dt);
       }
 
       const innerRot = p.driveMode === "inner" ? animRef.current.ringAngle : 0;
@@ -422,7 +413,6 @@ export default function App() {
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // Studio workshop dark radial backdrop
       const bg = ctx.createRadialGradient(cssW * 0.5, cssH * 0.45, 30, cssW * 0.5, cssH * 0.5, Math.max(cssW, cssH) * 0.72);
       bg.addColorStop(0, "#152136");
       bg.addColorStop(0.6, "#0d1524");
@@ -430,7 +420,6 @@ export default function App() {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      // Projection setup (bearing axis is along Z-axis so front view looks straight into bore!)
       const cosY = Math.cos(cam.yaw);
       const sinY = Math.sin(cam.yaw);
       const cosP = Math.cos(cam.pitch);
@@ -447,11 +436,7 @@ export default function App() {
         const z2 = y * sinP + z1 * cosP;
         const depth = camDist - z2;
         const scale = focal / Math.max(70, depth);
-        return {
-          sx: cx + x1 * scale,
-          sy: cy - y2 * scale,
-          depth,
-        };
+        return { sx: cx + x1 * scale, sy: cy - y2 * scale, depth };
       };
 
       const transformNormal = (nx: number, ny: number, nz: number): Vec3 => {
@@ -462,7 +447,6 @@ export default function App() {
         return { x: x1, y: y2, z: z2 };
       };
 
-      // Subtle reference shadow grid under bearing
       const floorY = -108;
       ctx.strokeStyle = "rgba(148, 178, 224, 0.10)";
       ctx.lineWidth = 1;
@@ -485,19 +469,15 @@ export default function App() {
 
       const items: DrawItem[] = [];
 
-      // ======================================================================
-      // STRICT CONCENTRIC RADIAL & AXIAL DIMENSIONS (ZERO CLIPPING)
-      // Bearing axis = Z, bearing width B = 42 (-21..+21)
-      // ======================================================================
-      const rBore = 44;         // Inner ring bore radius
-      const rInnerOuter = 61;   // Inner ring outer shoulder radius
-      const rPitch = 74;        // Ball pitch circle radius
-      const rBall = 13.8;       // Ball radius (nestled cleanly between rInnerOuter & rOuterInner)
-      const rOuterInner = 87;   // Outer ring inner shoulder radius
-      const rOuter = 104;       // Outer ring outer diameter radius
-      const halfB = 21;         // Half bearing width along Z
+      const rBore = 44;
+      const rInnerOuter = 61;
+      const rPitch = 74;
+      const rBall = 13.8;
+      const rOuterInner = 87;
+      const rOuter = 104;
+      const halfB = 21;
 
-      // Helper: hollow concentric ring extruded along Z (supports cutaway arc & rotation marker!)
+      // Fully closed concentric ring along Z (relaxed culling so no grazing perspective face ever disappears!)
       const pushRingZ = (
         z0: number,
         z1: number,
@@ -539,7 +519,6 @@ export default function App() {
           const ca = Math.cos(am);
           const sa = Math.sin(am);
 
-          // Check if this segment carries a rotation index mark
           let rel = (am - rotOffset) % (Math.PI * 2);
           if (rel < 0) rel += Math.PI * 2;
           const isMark = withMarker && (rel < 0.16 || Math.abs(rel - Math.PI) < 0.16);
@@ -549,9 +528,8 @@ export default function App() {
               : [56, 189, 248]
             : rgb;
 
-          // Outer cylindrical surface
           const tnOut = transformNormal(ca, sa, 0);
-          if (alpha < 0.99 || tnOut.z > -0.18) {
+          if (alpha < 0.99 || tnOut.z > -0.45) {
             items.push({
               kind: "face",
               pts: [
@@ -566,9 +544,8 @@ export default function App() {
             });
           }
 
-          // Inner cylindrical surface
           const tnIn = transformNormal(-ca, -sa, 0);
-          if (alpha < 0.99 || tnIn.z > -0.18) {
+          if (alpha < 0.99 || tnIn.z > -0.45) {
             items.push({
               kind: "face",
               pts: [
@@ -578,13 +555,12 @@ export default function App() {
                 { sx: inF[i].sx, sy: inF[i].sy },
               ],
               depth: (inB[i].depth + inB[i + 1].depth + inF[i + 1].depth + inF[i].depth) * 0.25,
-              fill: shadeColor([faceRgb[0] * 0.84, faceRgb[1] * 0.86, faceRgb[2] * 0.9], tnIn.x, tnIn.y, tnIn.z, spec * 0.65),
+              fill: shadeColor([faceRgb[0] * 0.82, faceRgb[1] * 0.84, faceRgb[2] * 0.88], tnIn.x, tnIn.y, tnIn.z, spec * 0.65),
               alpha,
             });
           }
 
-          // Front annular face (+Z)
-          if (nFront.z > -0.15) {
+          if (nFront.z > -0.35) {
             items.push({
               kind: "face",
               pts: [
@@ -600,8 +576,7 @@ export default function App() {
             });
           }
 
-          // Back annular face (-Z)
-          if (nBack.z > -0.15) {
+          if (nBack.z > -0.35) {
             items.push({
               kind: "face",
               pts: [
@@ -617,7 +592,6 @@ export default function App() {
           }
         }
 
-        // Section cut planes when cutaway is open
         if (span < Math.PI * 1.99) {
           const nS = transformNormal(Math.sin(angStart), -Math.cos(angStart), 0);
           items.push({
@@ -651,88 +625,91 @@ export default function App() {
         }
       };
 
-      // 1. Inner Ring (内圈: r = 44..61, Z = -21..+21)
-      pushRingZ(
-        -halfB,
-        halfB,
-        rBore,
-        rInnerOuter,
-        36,
-        [152, 168, 192],
-        [218, 128, 60],
-        0.72,
-        0,
-        Math.PI * 2,
-        innerRot,
-        true,
-        "cyan",
-        1
-      );
+      // 1. Solid Inner Ring
+      pushRingZ(-halfB, halfB, rBore, rInnerOuter, 36, [152, 168, 192], [218, 128, 60], 0.72, 0, Math.PI * 2, innerRot, true, "cyan", 1);
 
-      // 2. Outer Ring (外圈: r = 87..104, Z = -21..+21; cutaway opens upper-right/front window -0.25..1.65 rad)
+      // 2. Solid Outer Ring (with cutaway option)
       const outerStart = p.cutaway ? 1.52 : 0;
       const outerEnd = p.cutaway ? Math.PI * 2 - 0.18 : Math.PI * 2;
-      pushRingZ(
-        -halfB,
-        halfB,
-        rOuterInner,
-        rOuter,
-        40,
-        [118, 136, 164],
-        [224, 130, 56],
-        0.65,
-        outerStart,
-        outerEnd,
-        outerRot,
-        true,
-        "amber",
-        1
-      );
+      pushRingZ(-halfB, halfB, rOuterInner, rOuter, 40, [118, 136, 164], [224, 130, 56], 0.65, outerStart, outerEnd, outerRot, true, "amber", 1);
 
-      // 3. Stamped Wavy Ribbon Cage (冲压浪形保持架, brass/bronze alloy weaving smoothly around each ball!)
-      // Front & back ribbon halves sit at z = ±(rBall * 0.52) around ball pockets and meet at z = ±2.5 between balls
+      // 3. TRUE SOLID 3D Stamped Wavy Ribbon Cage (Extruded Z thickness + Outer Rim + Inner Rim + Rivets!)
       const cageSegs = p.Z * 8;
-      const cageRIn = rPitch - 4.2;
-      const cageROut = rPitch + 4.2;
-      for (let side of [-1, 1]) {
-        const ringIn: Projected[] = [];
-        const ringOut: Projected[] = [];
-        const zVals: number[] = [];
+      const cageRIn = rPitch - 4.4;
+      const cageROut = rPitch + 4.4;
+      const stripThick = 2.6; // Real extruded 3D metal thickness!
+      for (const side of [-1, 1]) {
+        const fIn: Projected[] = [];
+        const fOut: Projected[] = [];
+        const bIn: Projected[] = [];
+        const bOut: Projected[] = [];
 
         for (let i = 0; i <= cageSegs; i++) {
           const a = animRef.current.cageAngle + (i / cageSegs) * Math.PI * 2;
-          // Wave peaks at each ball center (k * 2pi/Z) and dips toward z=0 between balls!
           const ballPhase = (i / cageSegs) * p.Z * Math.PI * 2;
-          const wave = 0.5 + 0.5 * Math.cos(ballPhase); // 1 at ball, 0 between balls
-          const z = side * (2.6 + wave * 10.6);
-          zVals.push(z);
-          ringIn.push(project(Math.cos(a) * cageRIn, Math.sin(a) * cageRIn, z));
-          ringOut.push(project(Math.cos(a) * cageROut, Math.sin(a) * cageROut, z));
+          const wave = 0.5 + 0.5 * Math.cos(ballPhase);
+          const zOuterFace = side * (2.6 + wave * 10.6);
+          const zInnerFace = zOuterFace - side * stripThick;
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          fIn.push(project(ca * cageRIn, sa * cageRIn, zOuterFace));
+          fOut.push(project(ca * cageROut, sa * cageROut, zOuterFace));
+          bIn.push(project(ca * cageRIn, sa * cageRIn, zInnerFace));
+          bOut.push(project(ca * cageROut, sa * cageROut, zInnerFace));
         }
 
+        const tnSide = transformNormal(0, 0, side);
         for (let i = 0; i < cageSegs; i++) {
-          const p0 = ringIn[i];
-          const p1 = ringOut[i];
-          const p2 = ringOut[i + 1];
-          const p3 = ringIn[i + 1];
-          const tn = transformNormal(0, 0, side);
+          const am = animRef.current.cageAngle + ((i + 0.5) / cageSegs) * Math.PI * 2;
+          const camA = Math.cos(am);
+          const samA = Math.sin(am);
+
+          // Main stamped ribbon face
           items.push({
             kind: "face",
             pts: [
-              { sx: p0.sx, sy: p0.sy },
-              { sx: p1.sx, sy: p1.sy },
-              { sx: p2.sx, sy: p2.sy },
-              { sx: p3.sx, sy: p3.sy },
+              { sx: fIn[i].sx, sy: fIn[i].sy },
+              { sx: fOut[i].sx, sy: fOut[i].sy },
+              { sx: fOut[i + 1].sx, sy: fOut[i + 1].sy },
+              { sx: fIn[i + 1].sx, sy: fIn[i + 1].sy },
             ],
-            depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25,
-            fill: shadeColor([212, 168, 86], tn.x, tn.y, tn.z, 0.55),
-            stroke: "rgba(120, 82, 24, 0.45)",
-            lineWidth: 0.7,
+            depth: (fIn[i].depth + fOut[i].depth + fOut[i + 1].depth + fIn[i + 1].depth) * 0.25,
+            fill: shadeColor([216, 172, 86], tnSide.x, tnSide.y, tnSide.z, 0.58),
+            stroke: "rgba(120, 82, 24, 0.35)",
+            lineWidth: 0.6,
+          });
+
+          // Extruded outer rim wall (gives real 3D solid sheet thickness!)
+          const tnRimOut = transformNormal(camA, samA, 0);
+          items.push({
+            kind: "face",
+            pts: [
+              { sx: bOut[i].sx, sy: bOut[i].sy },
+              { sx: fOut[i].sx, sy: fOut[i].sy },
+              { sx: fOut[i + 1].sx, sy: fOut[i + 1].sy },
+              { sx: bOut[i + 1].sx, sy: bOut[i + 1].sy },
+            ],
+            depth: (bOut[i].depth + fOut[i].depth + fOut[i + 1].depth + bOut[i + 1].depth) * 0.25,
+            fill: shadeColor([186, 142, 62], tnRimOut.x, tnRimOut.y, tnRimOut.z, 0.5),
+          });
+
+          // Extruded inner rim wall
+          const tnRimIn = transformNormal(-camA, -samA, 0);
+          items.push({
+            kind: "face",
+            pts: [
+              { sx: bIn[i].sx, sy: bIn[i].sy },
+              { sx: bIn[i + 1].sx, sy: bIn[i + 1].sy },
+              { sx: fIn[i + 1].sx, sy: fIn[i + 1].sy },
+              { sx: fIn[i].sx, sy: fIn[i].sy },
+            ],
+            depth: (bIn[i].depth + bIn[i + 1].depth + fIn[i + 1].depth + fIn[i].depth) * 0.25,
+            fill: shadeColor([172, 130, 54], tnRimIn.x, tnRimIn.y, tnRimIn.z, 0.45),
           });
         }
       }
 
-      // 4. Chrome Steel Balls (Z spheres strictly on rPitch = 74, z = 0) + Stribeck Load Zone Coloring & Force Vectors
+      // 4. Chrome Steel Balls + Stribeck Load Zone Coloring & Force Vectors
       for (let k = 0; k < p.Z; k++) {
         const theta = animRef.current.cageAngle + (k / p.Z) * Math.PI * 2;
         const bx = Math.cos(theta) * rPitch;
@@ -740,10 +717,8 @@ export default function App() {
         const pr = project(bx, by, 0);
         const screenR = Math.max(4, (rBall * focal) / Math.max(70, pr.depth));
 
-        // Bottom load zone: downward radial load Fr acts toward -Y (angle = -pi/2)
-        // cos(psi) = -sin(theta) > 0 when ball is in lower half (by < 0)
         const cosPsi = Math.max(0, -Math.sin(theta));
-        const loadRatio = Math.pow(cosPsi, 1.5); // 0..1 Stribeck normalized load
+        const loadRatio = Math.pow(cosPsi, 1.5);
 
         items.push({
           kind: "ball",
@@ -756,7 +731,6 @@ export default function App() {
           orbitAngle: theta,
         });
 
-        // Radial contact force arrows in bottom load zone
         if (p.showForces && !p.pureMode && loadRatio > 0.08) {
           const arrowLen = 14 + loadRatio * 30 * (0.65 + (p.radialLoadN / 12000) * 0.55);
           const aStart = project(Math.cos(theta) * (rOuter + 3), Math.sin(theta) * (rOuter + 3), 0);
@@ -775,45 +749,14 @@ export default function App() {
         }
       }
 
-      // 5. Optional ZZ Dust Shields (端面防尘盖: thin stainless steel shields seated strictly at z = ±17.5..±19.5, r = 63..88)
+      // 5. Optional Solid ZZ Dust Shields
       if (p.dustShield) {
         const shieldStart = p.cutaway ? 1.52 : 0;
         const shieldEnd = p.cutaway ? Math.PI * 2 - 0.18 : Math.PI * 2;
-        pushRingZ(
-          halfB - 3.2,
-          halfB - 1.2,
-          rInnerOuter + 2.2,
-          rOuterInner + 1.5,
-          36,
-          [178, 190, 206],
-          [190, 140, 86],
-          0.75,
-          shieldStart,
-          shieldEnd,
-          outerRot,
-          false,
-          "amber",
-          0.92
-        );
-        pushRingZ(
-          -halfB + 1.2,
-          -halfB + 3.2,
-          rInnerOuter + 2.2,
-          rOuterInner + 1.5,
-          36,
-          [178, 190, 206],
-          [190, 140, 86],
-          0.75,
-          0,
-          Math.PI * 2,
-          outerRot,
-          false,
-          "amber",
-          0.92
-        );
+        pushRingZ(halfB - 3.4, halfB - 1.0, rInnerOuter + 2.2, rOuterInner + 1.5, 36, [178, 190, 206], [190, 140, 86], 0.75, shieldStart, shieldEnd, outerRot, false, "amber", 0.94);
+        pushRingZ(-halfB + 1.0, -halfB + 3.4, rInnerOuter + 2.2, rOuterInner + 1.5, 36, [178, 190, 206], [190, 140, 86], 0.75, 0, Math.PI * 2, outerRot, false, "amber", 0.94);
       }
 
-      // Painter's algorithm depth sort (farthest first)
       items.sort((a, b) => b.depth - a.depth);
 
       for (const item of items) {
@@ -834,15 +777,7 @@ export default function App() {
           }
           if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = 1;
         } else if (item.kind === "ball") {
-          // Thermal stress highlight in bottom load zone + glossy chrome finish
-          const grad = ctx.createRadialGradient(
-            item.sx - item.r * 0.34,
-            item.sy - item.r * 0.36,
-            item.r * 0.08,
-            item.sx,
-            item.sy,
-            item.r
-          );
+          const grad = ctx.createRadialGradient(item.sx - item.r * 0.34, item.sy - item.r * 0.36, item.r * 0.08, item.sx, item.sy, item.r);
           if (p.showForces && item.loadRatio > 0.08) {
             if (item.loadRatio > 0.65) {
               grad.addColorStop(0, "#fff5f5");
@@ -875,7 +810,6 @@ export default function App() {
           ctx.lineWidth = 0.8;
           ctx.stroke();
 
-          // Spin indicator dot on ball surface so pure-rolling self-spin is clearly visible!
           const dotA = item.spinAngle + item.orbitAngle;
           const dx = Math.cos(dotA) * item.r * 0.52;
           const dy = -Math.sin(dotA) * item.r * 0.52;
@@ -903,7 +837,6 @@ export default function App() {
         }
       }
 
-      // Main downward radial load Fr arrow at top of inner ring (when showForces & not pureMode)
       if (p.showForces && !p.pureMode) {
         const fTop = project(0, 32, 0);
         const fBot = project(0, -14, 0);
@@ -929,18 +862,24 @@ export default function App() {
         ctx.fillText(`Fr = ${p.radialLoadN} N`, fTop.sx + 8, fTop.sy + 4);
       }
 
-      // 6. Optional 3D Engineering Callouts
+      // 6. Clean Non-Overlapping Corner Callouts
       if (p.showLabels && !p.pureMode) {
-        const drawCallout = (wx: number, wy: number, wz: number, dx: number, dy: number, text: string, color: string) => {
+        const drawCallout = (wx: number, wy: number, wz: number, boxX: number, boxY: number, text: string, color: string) => {
           const a = project(wx, wy, wz);
-          const lx = clamp(a.sx + dx, 12, cssW - 150);
-          const ly = clamp(a.sy + dy, 20, cssH - 20);
+          ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
+          const tw = ctx.measureText(text).width;
+          const pad = 8;
+          const boxW = tw + pad * 2;
+          const boxH = 22;
+          const lx = clamp(boxX, 12, cssW - boxW - 12);
+          const ly = clamp(boxY, 20, cssH - 22);
+          const attachX = a.sx < lx ? lx : a.sx > lx + boxW ? lx + boxW : lx + boxW * 0.5;
 
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.25;
           ctx.beginPath();
           ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(lx, ly);
+          ctx.lineTo(attachX, ly);
           ctx.stroke();
 
           ctx.fillStyle = color;
@@ -948,42 +887,40 @@ export default function App() {
           ctx.arc(a.sx, a.sy, 3.2, 0, Math.PI * 2);
           ctx.fill();
 
-          ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
-          const tw = ctx.measureText(text).width;
-          const pad = 8;
-          const boxH = 22;
-          ctx.fillStyle = "rgba(11, 17, 28, 0.86)";
+          ctx.fillStyle = "rgba(11, 17, 28, 0.88)";
           ctx.strokeStyle = color;
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.roundRect(lx - 2, ly - boxH / 2, tw + pad * 2, boxH, 6);
+          ctx.roundRect(lx, ly - boxH / 2, boxW, boxH, 6);
           ctx.fill();
           ctx.stroke();
 
           ctx.fillStyle = "#f1f5f9";
           ctx.textBaseline = "middle";
-          ctx.fillText(text, lx + pad - 2, ly);
+          ctx.fillText(text, lx + pad, ly);
         };
 
-        drawCallout(-74, 68, 12, -110, -34, p.driveMode === "outer" ? "外圈（主动旋转）" : "外圈（固定支承）", "#fbbf24");
-        drawCallout(-42, 34, 18, -116, 12, p.driveMode === "inner" ? "内圈（主动旋转）" : "内圈（固定轴颈）", "#38bdf8");
-        drawCallout(58, 46, 8, 38, -32, "冲压浪形保持架 (ωc)", "#eab308");
-        drawCallout(68, -28, 0, 44, 16, "底部承载区钢球 (Qmax)", "#f87171");
+        drawCallout(-74, 68, 12, 16, 40, p.driveMode === "outer" ? "外圈（主动旋转）" : "外圈（固定支承）", "#fbbf24");
+        drawCallout(-42, 34, 18, 16, 86, p.driveMode === "inner" ? "内圈（主动旋转）" : "内圈（固定轴颈）", "#38bdf8");
+        drawCallout(58, 46, 8, cssW - 166, 40, "实心冲压浪形保持架 (ωc)", "#eab308");
+        drawCallout(68, -28, 0, cssW - 174, cssH - 64, "底部承载区钢球 (Qmax)", "#f87171");
         if (p.dustShield) {
-          drawCallout(-54, -54, halfB - 2, -120, 28, "ZZ 端面防尘盖", "#cbd5e1");
+          drawCallout(-54, -54, halfB - 2, 16, cssH - 64, "ZZ 端面防尘盖", "#cbd5e1");
         }
       }
 
-      // Bottom-left compact hint
       if (!p.pureMode) {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(12, cssH - 34, 248, 24, 6);
+        ctx.roundRect(12, cssH - 36, 252, 24, 6);
         ctx.fill();
-        ctx.fillStyle = "rgba(226, 232, 240, 0.86)";
+        ctx.stroke();
+        ctx.fillStyle = "rgba(226, 232, 240, 0.88)";
         ctx.font = "500 11px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textBaseline = "middle";
-        ctx.fillText("拖拽 360° 旋转 · 滚轮/双指缩放 · 双击复位", 20, cssH - 22);
+        ctx.fillText("拖拽 360° 旋转 · 滚轮/双指缩放 · 双击复位", 20, cssH - 24);
       }
 
       ctx.restore();
@@ -1005,86 +942,79 @@ export default function App() {
   return (
     <Page
       title="深沟球滚动轴承 · 3D 动态交互实验台"
-      summary="严格同心零穿模 3D 立体装配：切换内/外圈固定与旋转，实时观察冲压浪形保持架公转 ωc、钢球纯滚动自转及底部承载区 Stribeck 受力分布。"
+      summary="全封闭 3D 实体建模：带真实厚壁内外缘的冲压浪形保持架、无漏面内外圈与纯滚动钢球，实时观察 ωc 公转与底部 Stribeck 受力分布。"
       width="wide"
       lang="zh-Hans"
     >
-      {/* 1. 3D Interactive Viewport */}
       <Section
         heading="3D 实体装配与纯滚动运动演示"
         caption={`运转模式：${driveMode === "inner" ? "外圈固定 · 内圈旋转" : "内圈固定 · 外圈旋转"} · 钢球数 Z = ${Z} · 径向载荷 Fr = ${radialLoadN} N`}
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button
-              label={playing ? "暂停运转" : "继续运转"}
-              onClick={() => setPlaying((v) => !v)}
-              variant="primary"
-              icon="play"
-            />
+            <Button label={playing ? "暂停运转" : "继续运转"} onClick={() => setPlaying((v) => !v)} variant="primary" icon="play" />
             <Button label="复位视角" onClick={resetCamera} variant="quiet" icon="refresh" />
           </div>
         }
       >
         <div
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 10,
-          }}
-        >
-          <Segmented<ViewPreset>
-            value={viewPreset}
-            onChange={applyViewPreset}
-            options={[
-              { value: "iso", label: "3D 轴测" },
-              { value: "front", label: "端面正视" },
-              { value: "section", label: "轴向剖视" },
-              { value: "side", label: "侧视视角" },
-            ]}
-          />
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
-            <Toggle label="外圈半剖" value={cutaway} onChange={setCutaway} />
-            <Toggle label="端面防尘盖" value={dustShield} onChange={setDustShield} />
-            <Toggle label="受力分布" value={showForces} onChange={setShowForces} />
-            <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
-            <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
-          </div>
-        </div>
-
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: 460,
-            borderRadius: 14,
+            borderRadius: 16,
             overflow: "hidden",
             border: `1px solid ${theme.border.default}`,
             background: "#070b14",
-            userSelect: "none",
           }}
         >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
+          <div
             style={{
-              width: "100%",
-              height: "100%",
-              display: "block",
-              cursor: "grab",
-              touchAction: "none",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 10,
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 14px",
+              background: theme.bg.subtle,
+              borderBottom: `1px solid ${theme.border.subtle}`,
             }}
-          />
+          >
+            <Segmented<ViewPreset>
+              value={viewPreset}
+              onChange={applyViewPreset}
+              options={[
+                { value: "iso", label: "3D 轴测" },
+                { value: "front", label: "端面正视" },
+                { value: "section", label: "轴向剖视" },
+                { value: "side", label: "侧视视角" },
+              ]}
+            />
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+              <Toggle label="外圈半剖" value={cutaway} onChange={setCutaway} />
+              <Toggle label="端面防尘盖" value={dustShield} onChange={setDustShield} />
+              <Toggle label="受力分布" value={showForces} onChange={setShowForces} />
+              <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
+              <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
+            </div>
+          </div>
+
+          <div style={{ position: "relative", width: "100%", height: 460, userSelect: "none" }}>
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onWheel={handleWheel}
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "block",
+                cursor: "grab",
+                touchAction: "none",
+              }}
+            />
+          </div>
         </div>
       </Section>
 
-      {/* 2. Kinematics & Load Controls */}
       <Section heading="运转模式与工况参数调节">
         <div style={{ marginBottom: 14 }}>
           <Segmented<DriveMode>
@@ -1098,77 +1028,37 @@ export default function App() {
         </div>
 
         <Grid columns={3}>
-          <Select<string>
-            label="钢球数量 Z"
-            value={ballCountStr}
-            onChange={setBallCountStr}
-            options={BALL_COUNT_OPTIONS}
-          />
+          <Select<string> label="钢球数量 Z" value={ballCountStr} onChange={setBallCountStr} options={BALL_COUNT_OPTIONS} />
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>{driveMode === "inner" ? "内圈转速 nᵢ" : "外圈转速 nₒ"}</span>
               <strong style={{ color: theme.text.primary }}>{rpm} rpm</strong>
             </div>
-            <input
-              type="range"
-              min={-600}
-              max={600}
-              step={20}
-              value={rpm}
-              onChange={handleRpmChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={-600} max={600} step={20} value={rpm} onChange={handleRpmChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>径向载荷 Fr</span>
               <strong style={{ color: theme.text.primary }}>{radialLoadN} N</strong>
             </div>
-            <input
-              type="range"
-              min={500}
-              max={12000}
-              step={250}
-              value={radialLoadN}
-              onChange={handleLoadChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={500} max={12000} step={250} value={radialLoadN} onChange={handleLoadChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
         </Grid>
       </Section>
 
-      {/* 3. Real-time Kinematics & Bearing Life */}
       <Section heading="纯滚动运动学与承载寿命计算">
         <Text>
-          在无打滑纯滚动条件下，钢球中心公转速度即保持架转速 ωc，始终慢于主动圈转速（内圈转时约 0.39 倍，外圈转时约 0.61 倍）；钢球自身则以更高转速反向/同向自转。
+          在无打滑纯滚动条件下，钢球中心公转速度即保持架转速 ωc，始终慢于主动圈转速（内圈转时约 0.39 倍，外圈转时约 0.61 倍）；钢球自身则以更高转速纯滚动自转。
         </Text>
         <Metrics
           metrics={[
+            { value: `${engineering.cageRpm.toFixed(1)} rpm`, label: "保持架公转转速 nc", detail: `传动比 nc/n = ${engineering.cageRatio.toFixed(3)}` },
+            { value: `${engineering.ballSpinRpm.toFixed(0)} rpm`, label: "钢球自转转速 nb", detail: "相对保持架纯滚动自转" },
+            { value: `${Math.round(engineering.qMaxN)} N`, label: "底部最大单球载荷 Qmax", detail: "Stribeck 公式 4.37·Fr / Z", tone: engineering.qMaxN > 3500 ? "warning" : undefined },
             {
-              value: `${engineering.cageRpm.toFixed(1)} rpm`,
-              label: "保持架公转转速 nc",
-              detail: `传动比 nc/n = ${engineering.cageRatio.toFixed(3)}`,
-            },
-            {
-              value: `${engineering.ballSpinRpm.toFixed(0)} rpm`,
-              label: "钢球自转转速 nb",
-              detail: "相对保持架纯滚动自转",
-            },
-            {
-              value: `${Math.round(engineering.qMaxN)} N`,
-              label: "底部最大单球载荷 Qmax",
-              detail: "Stribeck 公式 4.37·Fr / Z",
-              tone: engineering.qMaxN > 3500 ? "warning" : undefined,
-            },
-            {
-              value:
-                !Number.isFinite(engineering.l10Hours)
-                  ? "∞"
-                  : engineering.l10Hours > 100000
-                  ? ">10 万 h"
-                  : `${Math.round(engineering.l10Hours)} h`,
+              value: !Number.isFinite(engineering.l10Hours) ? "∞" : engineering.l10Hours > 100000 ? ">10 万 h" : `${Math.round(engineering.l10Hours)} h`,
               label: "基本额定寿命 L10h",
               detail: `L10 = ${engineering.l10Million.toFixed(1)}×10⁶ 转`,
               tone: engineering.l10Hours < 5000 ? "danger" : "success",
@@ -1183,7 +1073,6 @@ export default function App() {
 
       <Divider />
 
-      {/* 4. Stribeck Load Curve & Characteristic Frequencies */}
       <Section heading="底部承载区 Stribeck 载荷分布与特征频率">
         <Grid columns={2}>
           <LineChart

@@ -49,6 +49,9 @@ select {
   padding: 14px 22px;
   background: #1b3a4b;
   color: #f4f7fa;
+  position: sticky;
+  top: 0;
+  z-index: 30;
 }
 
 .brand {
@@ -142,10 +145,22 @@ select {
   background: #fff;
   color: #1c2834;
   border-radius: 999px;
-  padding: 7px 12px;
+  padding: 8px 12px;
+  min-height: 36px;
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.chip:focus-visible,
+.ghost-btn:focus-visible,
+.icon-btn:focus-visible,
+.mech-card:focus-visible,
+.brand:focus-visible,
+.notes-toggle:focus-visible,
+.search-field input:focus-visible {
+  outline: 2px solid #1d4e89;
+  outline-offset: 2px;
 }
 
 .chip.is-active {
@@ -399,10 +414,16 @@ select {
   background: #fff;
   color: #1c2834;
   border-radius: 8px;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 38px;
+  padding: 7px 12px;
   cursor: pointer;
   font-size: 13px;
+}
+
+.ghost-btn:hover,
+.icon-btn:hover {
+  border-color: #8aa0b3;
+  background: #f7f9fb;
 }
 
 .stage {
@@ -411,7 +432,7 @@ select {
 }
 
 .notes-panel {
-  margin: 10px 16px 0;
+  margin: 0 16px 20px;
   border: 1px solid #d5dee6;
   background: #fff;
   border-radius: 12px;
@@ -471,6 +492,12 @@ select {
 .stage canvas {
   max-width: 100%;
   touch-action: none;
+}
+
+.stage-loading {
+  min-height: 220px;
+  display: grid;
+  place-items: center;
 }
 
 .mobile-cats {
@@ -544,7 +571,19 @@ select {
   }
 
   .notes-panel {
-    margin: 8px 8px 0;
+    margin: 0 8px 16px;
+  }
+
+  .stage canvas {
+    max-height: min(52vh, 420px);
+  }
+
+  .detail-topbar-left {
+    width: 100%;
+  }
+
+  .chip-row.mobile-cats {
+    padding-bottom: 8px;
   }
 
   .notes-toggle,

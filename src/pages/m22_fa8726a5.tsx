@@ -930,7 +930,13 @@ function renderClutch3D(
 
   const { project, camDirX } = makeProjector(cam, w, h);
 
-  // 柔和轴线参考线（沿 X 轴贯穿中心）
+  // 柔和工作室径向背光 + 轴线参考线（沿 X 轴贯穿中心）
+  const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.48, 20, w * 0.5, h * 0.52, Math.max(w, h) * 0.65);
+  bgGrad.addColorStop(0, isDark ? "#162238" : "#ffffff");
+  bgGrad.addColorStop(1, isDark ? "#090e18" : "#e8eef6");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
   ctx.save();
   const axL = project([-195, 0, 0]);
   const axR = project([215, 0, 0]);
@@ -1014,36 +1020,71 @@ function renderClutch3D(
       stripeEvery: 7,
       stripeColor: [118, 132, 152],
     });
-    // 飞轮外缘起动齿圈（32 齿立体凸块）
+    // 飞轮外缘起动齿圈（24 齿完整 6 面闭合 3D 实体齿块，绝不空心）
     const ringTeeth = 24;
+    const tx0 = xFlyA + 4;
+    const tx1 = xFlyB - 4;
     for (let i = 0; i < ringTeeth; i++) {
       const a1 = rotIn + (i / ringTeeth) * Math.PI * 2;
-      const a2 = a1 + (Math.PI * 2) / (ringTeeth * 2.1);
-      const r1 = 105;
+      const a2 = a1 + (Math.PI * 2) / (ringTeeth * 2.05);
+      const r1 = 104.5;
       const r2 = 113;
       const c1 = Math.cos(a1);
       const s1 = Math.sin(a1);
       const c2 = Math.cos(a2);
       const s2 = Math.sin(a2);
+      // 齿顶面
       f.push({
         pts: [
-          [xFlyA + 4, c1 * r1, s1 * r1],
-          [xFlyB - 4, c1 * r1, s1 * r1],
-          [xFlyB - 4, c1 * r2, s1 * r2],
-          [xFlyA + 4, c1 * r2, s1 * r2],
+          [tx0, c1 * r2, s1 * r2],
+          [tx1, c1 * r2, s1 * r2],
+          [tx1, c2 * r2, s2 * r2],
+          [tx0, c2 * r2, s2 * r2],
+        ],
+        color: gearRimCol,
+        metalness: 0.62,
+      });
+      // 两侧齿面
+      f.push({
+        pts: [
+          [tx0, c1 * r1, s1 * r1],
+          [tx1, c1 * r1, s1 * r1],
+          [tx1, c1 * r2, s1 * r2],
+          [tx0, c1 * r2, s1 * r2],
         ],
         color: gearRimCol,
         metalness: 0.55,
       });
       f.push({
         pts: [
-          [xFlyA + 4, c1 * r2, s1 * r2],
-          [xFlyB - 4, c1 * r2, s1 * r2],
-          [xFlyB - 4, c2 * r2, s2 * r2],
-          [xFlyA + 4, c2 * r2, s2 * r2],
+          [tx0, c2 * r1, s2 * r1],
+          [tx0, c2 * r2, s2 * r2],
+          [tx1, c2 * r2, s2 * r2],
+          [tx1, c2 * r1, s2 * r1],
         ],
         color: gearRimCol,
-        metalness: 0.6,
+        metalness: 0.55,
+      });
+      // 左右两端面封口
+      f.push({
+        pts: [
+          [tx0, c1 * r1, s1 * r1],
+          [tx0, c1 * r2, s1 * r2],
+          [tx0, c2 * r2, s2 * r2],
+          [tx0, c2 * r1, s2 * r1],
+        ],
+        color: gearRimCol,
+        metalness: 0.5,
+      });
+      f.push({
+        pts: [
+          [tx1, c1 * r1, s1 * r1],
+          [tx1, c2 * r1, s2 * r1],
+          [tx1, c2 * r2, s2 * r2],
+          [tx1, c1 * r2, s1 * r2],
+        ],
+        color: gearRimCol,
+        metalness: 0.58,
       });
     }
     return f;
@@ -1067,7 +1108,7 @@ function renderClutch3D(
       stripeEvery: 4,
       stripeColor: [110, 74, 46],
     });
-    // 6 组圆周扭转减振螺旋弹簧（清晰可视化从动盘旋转）
+    // 6 组圆周扭转减振螺旋弹簧（完整 6 面闭合 3D 实体弹簧包，绝不空心）
     for (let k = 0; k < 6; k++) {
       const a = rotOut + (k / 6) * Math.PI * 2;
       const rMid = 44;
@@ -1079,9 +1120,11 @@ function renderClutch3D(
       const p2z = Math.sin(a2) * rMid;
       const ny = -Math.sin(a) * 6.5;
       const nz = Math.cos(a) * 6.5;
-      const sx0 = xDiscA + 1.5;
-      const sx1 = xDiscB - 1.5;
+      const sx0 = xDiscA + 1.0;
+      const sx1 = xDiscB - 1.0;
       const springCol: [number, number, number] = [234, 186, 78];
+      const springSideCol: [number, number, number] = [196, 146, 52];
+      // 前后两面
       f.push({
         pts: [
           [sx1, p1y - ny, p1z - nz],
@@ -1090,7 +1133,7 @@ function renderClutch3D(
           [sx1, p1y + ny, p1z + nz],
         ],
         color: springCol,
-        metalness: 0.6,
+        metalness: 0.62,
       });
       f.push({
         pts: [
@@ -1100,7 +1143,48 @@ function renderClutch3D(
           [sx0, p2y - ny, p2z - nz],
         ],
         color: springCol,
-        metalness: 0.6,
+        metalness: 0.62,
+      });
+      // 上下外缘与两端封口（完整闭合六面体）
+      f.push({
+        pts: [
+          [sx0, p1y + ny, p1z + nz],
+          [sx1, p1y + ny, p1z + nz],
+          [sx1, p2y + ny, p2z + nz],
+          [sx0, p2y + ny, p2z + nz],
+        ],
+        color: springSideCol,
+        metalness: 0.55,
+      });
+      f.push({
+        pts: [
+          [sx0, p1y - ny, p1z - nz],
+          [sx0, p2y - ny, p2z - nz],
+          [sx1, p2y - ny, p2z - nz],
+          [sx1, p1y - ny, p1z - nz],
+        ],
+        color: springSideCol,
+        metalness: 0.55,
+      });
+      f.push({
+        pts: [
+          [sx0, p1y - ny, p1z - nz],
+          [sx1, p1y - ny, p1z - nz],
+          [sx1, p1y + ny, p1z + nz],
+          [sx0, p1y + ny, p1z + nz],
+        ],
+        color: springSideCol,
+        metalness: 0.5,
+      });
+      f.push({
+        pts: [
+          [sx0, p2y - ny, p2z - nz],
+          [sx0, p2y + ny, p2z + nz],
+          [sx1, p2y + ny, p2z + nz],
+          [sx1, p2y - ny, p2z - nz],
+        ],
+        color: springSideCol,
+        metalness: 0.5,
       });
     }
     // 外围可半剖壳体筒壁段（严格位于 R ∈ [106, 113]，完全包覆在摩擦盘外侧零穿模）
@@ -1168,28 +1252,70 @@ function renderClutch3D(
 
       const xOut = xFulcrum + outerOffset;
       const xIn = xFulcrum + innerOffset;
+      const thk = 2.8; // 真实弹簧钢板厚度 2.8mm，双面 + 侧壁闭合实体
 
-      // 外段碟簧环片
+      // 外段碟簧环片（前后双面 + 外缘厚度面）
       f.push({
         pts: [
-          [xFulcrum, c1 * rPivot, s1 * rPivot],
-          [xOut, c1 * rOuter, s1 * rOuter],
-          [xOut, c2 * rOuter, s2 * rOuter],
-          [xFulcrum, c2 * rPivot, s2 * rPivot],
+          [xFulcrum - thk * 0.5, c1 * rPivot, s1 * rPivot],
+          [xOut - thk * 0.5, c1 * rOuter, s1 * rOuter],
+          [xOut - thk * 0.5, c2 * rOuter, s2 * rOuter],
+          [xFulcrum - thk * 0.5, c2 * rPivot, s2 * rPivot],
         ],
         color: diaphCol,
         metalness: 0.65,
       });
-      // 内段弹性分离指
       f.push({
         pts: [
-          [xIn, ci1 * rInner, si1 * rInner],
-          [xFulcrum, ci1 * rPivot, si1 * rPivot],
-          [xFulcrum, ci2 * rPivot, si2 * rPivot],
-          [xIn, ci2 * rInner, si2 * rInner],
+          [xFulcrum + thk * 0.5, c1 * rPivot, s1 * rPivot],
+          [xFulcrum + thk * 0.5, c2 * rPivot, s2 * rPivot],
+          [xOut + thk * 0.5, c2 * rOuter, s2 * rOuter],
+          [xOut + thk * 0.5, c1 * rOuter, s1 * rOuter],
+        ],
+        color: diaphCol,
+        metalness: 0.68,
+      });
+      f.push({
+        pts: [
+          [xOut - thk * 0.5, c1 * rOuter, s1 * rOuter],
+          [xOut + thk * 0.5, c1 * rOuter, s1 * rOuter],
+          [xOut + thk * 0.5, c2 * rOuter, s2 * rOuter],
+          [xOut - thk * 0.5, c2 * rOuter, s2 * rOuter],
+        ],
+        color: [188, 138, 52],
+        metalness: 0.6,
+      });
+
+      // 内段弹性分离指（前后双面 + 内端指尖封口 + 两侧厚度面）
+      f.push({
+        pts: [
+          [xIn - thk * 0.5, ci1 * rInner, si1 * rInner],
+          [xFulcrum - thk * 0.5, ci1 * rPivot, si1 * rPivot],
+          [xFulcrum - thk * 0.5, ci2 * rPivot, si2 * rPivot],
+          [xIn - thk * 0.5, ci2 * rInner, si2 * rInner],
         ],
         color: [236, 188, 92],
         metalness: 0.72,
+      });
+      f.push({
+        pts: [
+          [xIn + thk * 0.5, ci1 * rInner, si1 * rInner],
+          [xIn + thk * 0.5, ci2 * rInner, si2 * rInner],
+          [xFulcrum + thk * 0.5, ci2 * rPivot, si2 * rPivot],
+          [xFulcrum + thk * 0.5, ci1 * rPivot, si1 * rPivot],
+        ],
+        color: [236, 188, 92],
+        metalness: 0.74,
+      });
+      f.push({
+        pts: [
+          [xIn - thk * 0.5, ci1 * rInner, si1 * rInner],
+          [xIn + thk * 0.5, ci1 * rInner, si1 * rInner],
+          [xIn + thk * 0.5, ci2 * rInner, si2 * rInner],
+          [xIn - thk * 0.5, ci2 * rInner, si2 * rInner],
+        ],
+        color: [196, 146, 56],
+        metalness: 0.6,
       });
     }
     // 壳体筒壁段
@@ -1228,28 +1354,65 @@ function renderClutch3D(
       stripeEvery: 5,
       stripeColor: [148, 160, 178],
     });
-    // 下方分离拨叉臂（随踏板行程前后摆动推动分离轴承）
+    // 下方分离拨叉臂（完整 6 面闭合铸铁实体拨叉，前后左右上下全封口）
     const forkX = (xBearA + xBearB) * 0.5;
     const forkCol: [number, number, number] = [212, 116, 82];
+    const forkSide: [number, number, number] = [178, 92, 62];
+    const fx0 = forkX - 5;
+    const fx1 = forkX + 5;
+    const bx0 = fx0 + lift * 12;
+    const bx1 = fx1 + lift * 12;
+    // 左右侧面
     f.push({
       pts: [
-        [forkX - 5, -8, -42],
-        [forkX + 5, -8, -42],
-        [forkX + 5 + lift * 12, -8, -118],
-        [forkX - 5 + lift * 12, -8, -118],
+        [fx0, -8, -40],
+        [fx1, -8, -40],
+        [bx1, -8, -118],
+        [bx0, -8, -118],
       ],
       color: forkCol,
       metalness: 0.45,
     });
     f.push({
       pts: [
-        [forkX - 5, 8, -42],
-        [forkX + 5, 8, -42],
-        [forkX + 5 + lift * 12, 8, -118],
-        [forkX - 5 + lift * 12, 8, -118],
+        [fx0, 8, -40],
+        [bx0, 8, -118],
+        [bx1, 8, -118],
+        [fx1, 8, -40],
       ],
       color: forkCol,
       metalness: 0.45,
+    });
+    // 前后厚度面与底面封口
+    f.push({
+      pts: [
+        [fx0, -8, -40],
+        [bx0, -8, -118],
+        [bx0, 8, -118],
+        [fx0, 8, -40],
+      ],
+      color: forkSide,
+      metalness: 0.42,
+    });
+    f.push({
+      pts: [
+        [fx1, -8, -40],
+        [fx1, 8, -40],
+        [bx1, 8, -118],
+        [bx1, -8, -118],
+      ],
+      color: forkSide,
+      metalness: 0.48,
+    });
+    f.push({
+      pts: [
+        [bx0, -8, -118],
+        [bx1, -8, -118],
+        [bx1, 8, -118],
+        [bx0, 8, -118],
+      ],
+      color: forkSide,
+      metalness: 0.4,
     });
     return f;
   };

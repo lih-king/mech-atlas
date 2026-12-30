@@ -23,8 +23,8 @@ import {
 } from "grok/canvas";
 
 // ============================================================================
-// 平行连杆机械手夹爪 (Parallel-Linkage Robotic Gripper) 3D 动态交互实验台
-// 对称双平行四边形连杆 + 严格 Z 轴分层零穿模 + 虚功原理实时夹持力计算
+// 平行连杆机械手夹爪 (Parallel-Linkage Robotic Gripper) 3D 实体化交互实验台 (v2 实体封闭 + UI 升级)
+// 全封闭 6 面实体杆件/指爪/销轴 + 零透视漏面 + 统一 CAD 工具栏
 // ============================================================================
 
 type ViewPreset = "iso" | "front" | "side" | "top";
@@ -74,13 +74,12 @@ const WORKPIECE_OPTIONS = [
   { value: "94", label: "大尺寸工件（宽度 94 mm）" },
 ];
 
-// Core geometric constants (1 world unit = 1 mm)
-const X0 = 24;        // Fixed pivot half-spacing
-const YA = 54;        // Upper fixed pivot Y
-const YB = 16;        // Lower fixed pivot Y (h = 38 mm)
-const LINK_L = 66;    // Parallel link length
-const DRIVE_R = 32;   // Drive boss distance along upper link L1
-const DRIVE_LD = 64;  // Drive link length from central crosshead P to boss E
+const X0 = 24;
+const YA = 54;
+const YB = 16;
+const LINK_L = 66;
+const DRIVE_R = 32;
+const DRIVE_LD = 64;
 const JAW_OFFSET = 22;
 const ALPHA_MIN_DEG = 12;
 const ALPHA_MAX_DEG = 66;
@@ -113,7 +112,6 @@ function computeGripForceN(alphaDeg: number, actForceN: number, mechEff = 0.88):
   const kPlus = solveGripperKinematics(alphaDeg + eps);
   const dPy = Math.abs(kPlus.py - kMinus.py);
   const dCx = Math.max(0.001, Math.abs(kPlus.cx - kMinus.cx));
-  // Virtual work: F_act * dPy * eta = 2 * F_grip * dCx
   return ((actForceN * mechEff) / 2) * (dPy / dCx);
 }
 
@@ -123,7 +121,7 @@ function findAlphaForGap(targetGapMm: number): number {
   return (Math.asin(sinVal) * 180) / Math.PI;
 }
 
-function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.45): string {
+function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
   const lx = 0.45;
   const ly = 0.72;
   const lz = 0.52;
@@ -133,17 +131,17 @@ function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, n
   const uz = nz / len;
 
   const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.45 + uy * 0.35 - uz * 0.82)) * 0.22;
+  const rim = Math.max(0, -(ux * 0.45 + uy * 0.35 - uz * 0.82)) * 0.24;
 
   const hx = lx;
   const hy = ly;
   const hz = lz + 1;
   const hlen = Math.hypot(hx, hy, hz);
   const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 20) * specStrength * 255;
+  const spec = Math.pow(ndh, 22) * specStrength * 255;
 
-  const ambient = 0.30;
-  const diff = ambient + ndl * 0.68 + rim;
+  const ambient = 0.32;
+  const diff = ambient + ndl * 0.66 + rim;
 
   const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
   const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
@@ -154,14 +152,12 @@ function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, n
 export default function App() {
   const theme = useGrokTheme();
 
-  // Engineering parameters
   const [workpieceWidthStr, setWorkpieceWidthStr] = useState<string>("58");
-  const [openSliderDeg, setOpenSliderDeg] = useState<number>(42); // Manual opening angle when paused
-  const [actForceN, setActForceN] = useState<number>(240);        // Central pushrod axial force (N)
-  const [padMu, setPadMu] = useState<number>(0.55);               // Rubber pad friction coefficient
-  const [objMassKg, setObjMassKg] = useState<number>(3.5);        // Workpiece mass (kg)
+  const [openSliderDeg, setOpenSliderDeg] = useState<number>(42);
+  const [actForceN, setActForceN] = useState<number>(240);
+  const [padMu, setPadMu] = useState<number>(0.55);
+  const [objMassKg, setObjMassKg] = useState<number>(3.5);
 
-  // Interactive controls
   const [playing, setPlaying] = useState<boolean>(true);
   const [showWorkpiece, setShowWorkpiece] = useState<boolean>(true);
   const [showForces, setShowForces] = useState<boolean>(true);
@@ -173,7 +169,6 @@ export default function App() {
   const workpieceW = Number(workpieceWidthStr);
   const clampAlphaDeg = useMemo(() => findAlphaForGap(workpieceW), [workpieceW]);
 
-  // Real-time kinematics & gripping mechanics
   const calc = useMemo(() => {
     const activeAlpha = showWorkpiece ? Math.max(liveAlphaDeg, clampAlphaDeg) : liveAlphaDeg;
     const kin = solveGripperKinematics(activeAlpha);
@@ -197,20 +192,15 @@ export default function App() {
     };
   }, [liveAlphaDeg, clampAlphaDeg, showWorkpiece, actForceN, padMu, objMassKg]);
 
-  // Gripping Force vs Jaw Opening Width curve
   const forceCurvePoints = useMemo(() => {
     const sampleAngles = [14, 20, 26, 32, 38, 44, 50, 56, 62];
     return sampleAngles.map((deg) => {
       const kin = solveGripperKinematics(deg);
       const fg = computeGripForceN(deg, actForceN);
-      return {
-        label: `${Math.round(kin.jawGapMm)}mm`,
-        value: Math.round(fg),
-      };
+      return { label: `${Math.round(kin.jawGapMm)}mm`, value: Math.round(fg) };
     });
   }, [actForceN]);
 
-  // 3D Canvas & Orbit refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const camRef = useRef<CamState>({
     yaw: PRESET_VIEWS.iso.yaw,
@@ -240,7 +230,7 @@ export default function App() {
   });
 
   const animRef = useRef<{
-    phase: number; // 0..2pi reciprocating open-clamp-hold cycle
+    phase: number;
     alphaDeg: number;
     lastTime: number;
     uiTick: number;
@@ -353,7 +343,6 @@ export default function App() {
     camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.62, 2.2);
   }, []);
 
-  // Main 3D rendering loop
   useEffect(() => {
     let rafId = 0;
 
@@ -386,7 +375,6 @@ export default function App() {
       const p = paramsRef.current;
       const cam = camRef.current;
 
-      // Damped smooth orbit
       if (!dragRef.current.active) {
         cam.targetYaw += cam.velYaw;
         cam.targetPitch = clamp(cam.targetPitch + cam.velPitch, -0.8, 1.32);
@@ -400,11 +388,9 @@ export default function App() {
       cam.pitch += (cam.targetPitch - cam.pitch) * smooth;
       cam.zoom += (cam.targetZoom - cam.zoom) * smooth;
 
-      // Update opening angle (smooth open -> close -> dwell-clamp cycle when playing)
       const minA = p.showWorkpiece ? p.clampAlphaDeg : ALPHA_MIN_DEG;
       if (p.playing) {
         animRef.current.phase = (animRef.current.phase + dt * 1.15) % (Math.PI * 2);
-        // Flatten bottom of sine wave so jaws visibly pause & hold the workpiece for a moment!
         const raw = 0.5 - 0.5 * Math.cos(animRef.current.phase);
         const shaped = clamp((raw - 0.16) / 0.84, 0, 1);
         animRef.current.alphaDeg = minA + shaped * (ALPHA_MAX_DEG - minA);
@@ -425,15 +411,13 @@ export default function App() {
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // Studio workshop background
-      const bg = ctx.createLinearGradient(0, 0, 0, cssH);
-      bg.addColorStop(0, "#0b111e");
-      bg.addColorStop(0.58, "#111b2f");
-      bg.addColorStop(1, "#080c16");
+      const bg = ctx.createRadialGradient(cssW * 0.5, cssH * 0.42, 30, cssW * 0.5, cssH * 0.5, Math.max(cssW, cssH) * 0.72);
+      bg.addColorStop(0, "#142034");
+      bg.addColorStop(0.6, "#0d1524");
+      bg.addColorStop(1, "#070b14");
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      // Projection setup (centered around y = 10)
       const cosY = Math.cos(cam.yaw);
       const sinY = Math.sin(cam.yaw);
       const cosP = Math.cos(cam.pitch);
@@ -451,11 +435,7 @@ export default function App() {
         const z2 = yOff * sinP + z1 * cosP;
         const depth = camDist - z2;
         const scale = focal / Math.max(80, depth);
-        return {
-          sx: cx + x1 * scale,
-          sy: cy - y2 * scale,
-          depth,
-        };
+        return { sx: cx + x1 * scale, sy: cy - y2 * scale, depth };
       };
 
       const transformNormal = (nx: number, ny: number, nz: number): Vec3 => {
@@ -466,7 +446,6 @@ export default function App() {
         return { x: x1, y: y2, z: z2 };
       };
 
-      // Floor reference grid at y = -102
       const floorY = -102;
       ctx.strokeStyle = "rgba(148, 178, 224, 0.11)";
       ctx.lineWidth = 1;
@@ -489,7 +468,7 @@ export default function App() {
 
       const items: Face3D[] = [];
 
-      // Helper: axis-aligned 3D box
+      // Closed 6-face solid box with relaxed perspective culling (zero missing faces!)
       const pushBox = (
         x0: number,
         x1: number,
@@ -521,7 +500,7 @@ export default function App() {
         ];
         for (const f of faces) {
           const tn = transformNormal(f.n[0], f.n[1], f.n[2]);
-          if (tn.z < -0.18) continue;
+          if (tn.z < -0.45) continue;
           items.push({
             pts: f.idx.map((i) => ({ sx: verts[i].sx, sy: verts[i].sy })),
             depth: (verts[f.idx[0]].depth + verts[f.idx[1]].depth + verts[f.idx[2]].depth + verts[f.idx[3]].depth) * 0.25,
@@ -532,7 +511,6 @@ export default function App() {
         }
       };
 
-      // Helper: oriented 3D link bar in XY plane, strictly occupying [z0, z1]
       const pushLinkBar = (
         xA: number,
         yA: number,
@@ -551,7 +529,6 @@ export default function App() {
         const uy = dy / len;
         const px = -uy * halfW;
         const py = ux * halfW;
-        // Extend ends slightly around pivot holes for realistic rounded-end bar look
         const ex = ux * (halfW * 0.85);
         const ey = uy * (halfW * 0.85);
 
@@ -579,7 +556,7 @@ export default function App() {
 
         const nF = transformNormal(0, 0, 1);
         const nB = transformNormal(0, 0, -1);
-        if (nF.z > -0.15) {
+        if (nF.z > -0.35) {
           items.push({
             pts: front.map((pt) => ({ sx: pt.sx, sy: pt.sy })),
             depth: (front[0].depth + front[1].depth + front[2].depth + front[3].depth) * 0.25,
@@ -588,7 +565,7 @@ export default function App() {
             lineWidth: 0.7,
           });
         }
-        if (nB.z > -0.15) {
+        if (nB.z > -0.35) {
           items.push({
             pts: back.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })),
             depth: (back[0].depth + back[1].depth + back[2].depth + back[3].depth) * 0.25,
@@ -596,7 +573,6 @@ export default function App() {
           });
         }
 
-        // 4 side edges
         const edgeNormals: [number, number][] = [
           [-uy, ux],
           [ux, uy],
@@ -606,7 +582,7 @@ export default function App() {
         for (let i = 0; i < 4; i++) {
           const j = (i + 1) % 4;
           const tn = transformNormal(edgeNormals[i][0], edgeNormals[i][1], 0);
-          if (tn.z < -0.18) continue;
+          if (tn.z < -0.45) continue;
           items.push({
             pts: [
               { sx: back[i].sx, sy: back[i].sy },
@@ -620,7 +596,6 @@ export default function App() {
         }
       };
 
-      // Helper: cylindrical steel pivot pin along Z-axis
       const pushPinZ = (x: number, y: number, r: number, z0: number, z1: number, rgb: [number, number, number]) => {
         const segs = 12;
         const r0: Projected[] = [];
@@ -633,7 +608,7 @@ export default function App() {
         for (let i = 0; i < segs; i++) {
           const am = ((i + 0.5) / segs) * Math.PI * 2;
           const tn = transformNormal(Math.cos(am), Math.sin(am), 0);
-          if (tn.z < -0.18) continue;
+          if (tn.z < -0.45) continue;
           items.push({
             pts: [
               { sx: r0[i].sx, sy: r0[i].sy },
@@ -647,41 +622,22 @@ export default function App() {
         }
         const nF = transformNormal(0, 0, 1);
         const nB = transformNormal(0, 0, -1);
-        if (nF.z > -0.1) {
-          items.push({
-            pts: r1.map((pt) => ({ sx: pt.sx, sy: pt.sy })),
-            depth: r1[0].depth,
-            fill: shadeColor(rgb, nF.x, nF.y, nF.z, 0.75),
-          });
+        if (nF.z > -0.35) {
+          items.push({ pts: r1.map((pt) => ({ sx: pt.sx, sy: pt.sy })), depth: r1[0].depth, fill: shadeColor(rgb, nF.x, nF.y, nF.z, 0.75) });
         }
-        if (nB.z > -0.1) {
-          items.push({
-            pts: r0.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })),
-            depth: r0[0].depth,
-            fill: shadeColor(rgb, nB.x, nB.y, nB.z, 0.75),
-          });
+        if (nB.z > -0.35) {
+          items.push({ pts: r0.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })), depth: r0[0].depth, fill: shadeColor(rgb, nB.x, nB.y, nB.z, 0.75) });
         }
       };
 
-      // ======================================================================
-      // STRICT 6-LAYER Z-AXIS ASSEMBLY (ZERO CLIPPING AT ALL ANGLES!)
-      // Layer 1 (Z = -22..-11): Fixed Wrist Housing & Pivot Backplate
-      // Layer 2 (Z = -11..-4):  Lower Parallel Links L2 (B -> D)
-      // Layer 3 (Z = -4..+4):   Central Vertical Actuator Pushrod & Crosshead Yoke
-      // Layer 4 (Z = +4..+11):  Upper Parallel Links L1 (A -> C)
-      // Layer 5 (Z = +11..+17): Drive Links Ld (Crosshead P -> Boss E)
-      // Layer 6 (Outboard X):   Parallel Vertical Finger Jaws + Rubber Grip Pads
-      // ======================================================================
-
-      // 1. Fixed Wrist Actuator Cylinder & Mounting Frame (Z = -22..-11)
+      // 1. Fixed Wrist Actuator Cylinder & Mounting Frame
       pushBox(-38, 38, 6, 70, -22, -11, [54, 68, 88], 0.3, "rgba(148,163,184,0.22)");
-      // Top pneumatic/electric actuator cylinder block above frame (y = 70..136, Z = -22..+12)
       pushBox(-28, 28, 108, 144, -20, 12, [44, 58, 78], 0.35, "rgba(148,163,184,0.25)");
-      pushBox(-36, 36, 144, 152, -24, 16, [82, 98, 120], 0.45); // Robot wrist ISO flange
+      pushBox(-36, 36, 144, 152, -24, 16, [82, 98, 120], 0.45);
 
-      // 2. Central Moving Pushrod & Clevis Crosshead (Layer 3: Z = -4..+4, x = -9..+9)
-      pushBox(-6, 6, kin.py, 110, -4, 4, [186, 200, 218], 0.72); // Hardened chrome piston rod
-      pushBox(-12, 12, kin.py - 9, kin.py + 9, -5, 11, [214, 148, 52], 0.55, "rgba(255,220,160,0.35)"); // Brass clevis yoke
+      // 2. Central Moving Pushrod & Clevis Crosshead
+      pushBox(-6, 6, kin.py, 110, -4, 4, [186, 200, 218], 0.72);
+      pushBox(-12, 12, kin.py - 9, kin.py + 9, -5, 11, [214, 148, 52], 0.55, "rgba(255,220,160,0.35)");
       pushPinZ(0, kin.py, 4.8, -6, 19, [230, 236, 244]);
 
       // 3. Symmetric Left (-1) and Right (+1) Parallelogram Linkages & Parallel Jaws
@@ -692,60 +648,30 @@ export default function App() {
         const dxJ = s * kin.dx;
         const exJ = s * kin.ex;
 
-        // Layer 2 (Z = -11..-4): Lower Parallel Link L2 (B -> D)
         pushLinkBar(bx, YB, dxJ, kin.dy, 5.5, -11, -4, [82, 134, 208], 0.58);
-
-        // Layer 4 (Z = +4..+11): Upper Parallel Link L1 (A -> C)
         pushLinkBar(ax, YA, cxJ, kin.cy, 5.5, 4, 11, [96, 152, 226], 0.62);
-
-        // Layer 5 (Z = +11..+17): Drive Link Ld (P -> E)
         pushLinkBar(0, kin.py, exJ, kin.ey, 4.6, 11, 17, [224, 156, 58], 0.58);
 
-        // Steel Pivot Pins with stepped clearance
-        pushPinZ(ax, YA, 4.2, -23, 13, [210, 220, 234]);      // Fixed upper pivot A
-        pushPinZ(bx, YB, 4.2, -23, -2, [210, 220, 234]);      // Fixed lower pivot B
-        pushPinZ(exJ, kin.ey, 3.6, 3, 19, [236, 204, 130]);   // Drive boss pin E
-        pushPinZ(cxJ, kin.cy, 4.2, -13, 13, [210, 220, 234]); // Jaw upper pivot C
-        pushPinZ(dxJ, kin.dy, 4.2, -13, 13, [210, 220, 234]); // Jaw lower pivot D
+        pushPinZ(ax, YA, 4.2, -23, 13, [210, 220, 234]);
+        pushPinZ(bx, YB, 4.2, -23, -2, [210, 220, 234]);
+        pushPinZ(exJ, kin.ey, 3.6, 3, 19, [236, 204, 130]);
+        pushPinZ(cxJ, kin.cy, 4.2, -13, 13, [210, 220, 234]);
+        pushPinZ(dxJ, kin.dy, 4.2, -13, 13, [210, 220, 234]);
 
-        // Layer 6: Parallel Vertical Finger Jaw Carrier (strictly outboard of C/D & spanning Z = -14..+14)
-        // Coupler vertical bar connecting C and D on outboard side (so links clear cleanly!)
         const jawInnerX = s > 0 ? cxJ - JAW_OFFSET : cxJ + JAW_OFFSET;
         const barX0 = s > 0 ? cxJ - 7 : cxJ - 9;
         const barX1 = s > 0 ? cxJ + 9 : cxJ + 7;
-        pushBox(barX0, barX1, kin.dy - 14, kin.cy + 10, -14, -11.5, [132, 148, 170], 0.55); // Rear cheek plate
-        pushBox(barX0, barX1, kin.dy - 14, kin.cy + 10, 11.5, 14, [132, 148, 170], 0.55);  // Front cheek plate
+        pushBox(barX0, barX1, kin.dy - 14, kin.cy + 10, -14, -11.5, [132, 148, 170], 0.55);
+        pushBox(barX0, barX1, kin.dy - 14, kin.cy + 10, 11.5, 14, [132, 148, 170], 0.55);
 
-        // Lower L-shaped parallel finger jaw extending down to grip the workpiece cleanly (below dy - 14)
         const fingerTop = kin.dy - 14;
         const fingerBot = -82;
         const jawBackX = s > 0 ? cxJ + 9 : cxJ - 9;
         const padThick = 5;
         const padOuterX = s > 0 ? jawInnerX + padThick : jawInnerX - padThick;
 
-        // Horizontal bridge connecting cheek plates to parallel finger body
-        pushBox(
-          Math.min(padOuterX, jawBackX),
-          Math.max(padOuterX, jawBackX),
-          fingerTop - 12,
-          fingerTop,
-          -14,
-          14,
-          [148, 164, 186],
-          0.6
-        );
-        // Vertical parallel finger body
-        pushBox(
-          Math.min(padOuterX, padOuterX + s * 11),
-          Math.max(padOuterX, padOuterX + s * 11),
-          fingerBot,
-          fingerTop - 12,
-          -14,
-          14,
-          [156, 172, 194],
-          0.62
-        );
-        // High-friction rubber grip pad strictly facing the workpiece at x = ±jawGap/2
+        pushBox(Math.min(padOuterX, jawBackX), Math.max(padOuterX, jawBackX), fingerTop - 12, fingerTop, -14, 14, [148, 164, 186], 0.6);
+        pushBox(Math.min(padOuterX, padOuterX + s * 11), Math.max(padOuterX, padOuterX + s * 11), fingerBot, fingerTop - 12, -14, 14, [156, 172, 194], 0.62);
         pushBox(
           Math.min(jawInnerX, padOuterX),
           Math.max(jawInnerX, padOuterX),
@@ -759,12 +685,9 @@ export default function App() {
         );
       }
 
-      // 4. Target Workpiece (strictly centered at x = 0, width = workpieceW, y = -96..-44)
       if (p.showWorkpiece) {
         const hw = p.workpieceW * 0.5;
-        // Subtle workbench pedestal
         pushBox(-56, 56, floorY, -96, -24, 24, [40, 48, 60], 0.2);
-        // Workpiece block (glows emerald when safely clamped!)
         pushBox(
           -hw,
           hw,
@@ -778,7 +701,6 @@ export default function App() {
         );
       }
 
-      // Sort farthest-first
       items.sort((a, b) => b.depth - a.depth);
       for (const f of items) {
         ctx.beginPath();
@@ -796,7 +718,6 @@ export default function App() {
         }
       }
 
-      // 5. Force Vectors (Actuator axial force F_act & Horizontal Gripping Forces F_grip)
       if (p.showForces && !p.pureMode) {
         const drawArrow = (p0: Projected, p1: Projected, color: string, label: string, offsetX = 6, offsetY = -4) => {
           ctx.strokeStyle = color;
@@ -823,43 +744,14 @@ export default function App() {
           }
         };
 
-        // Pushrod upward clamping force F_act
-        const actA = project(0, kin.py + 8, 12);
-        const actB = project(0, kin.py + 38, 12);
-        drawArrow(actA, actB, "#facc15", `推杆拉力 F = ${p.actForceN} N`, 10, 0);
-
-        // Symmetric horizontal inward gripping forces F_grip on both jaws
+        drawArrow(project(0, kin.py + 8, 12), project(0, kin.py + 38, 12), "#facc15", `推杆拉力 F = ${p.actForceN} N`, 10, 0);
         const jx = kin.cx - JAW_OFFSET;
-        const fLen = 28;
-        drawArrow(
-          project(jx + fLen + 14, -64, 0),
-          project(jx + 14, -64, 0),
-          "#f87171",
-          `Fg = ${Math.round(liveGripForce)} N`,
-          10,
-          -14
-        );
-        drawArrow(
-          project(-jx - fLen - 14, -64, 0),
-          project(-jx - 14, -64, 0),
-          "#f87171",
-          "",
-          0,
-          0
-        );
+        drawArrow(project(jx + 42, -64, 0), project(jx + 14, -64, 0), "#f87171", `Fg = ${Math.round(liveGripForce)} N`, 10, -14);
+        drawArrow(project(-jx - 42, -64, 0), project(-jx - 14, -64, 0), "#f87171", "", 0, 0);
       }
 
-      // 6. Clean Non-Overlapping 3D Callout Labels (auto-adapts in side view!)
       if (p.showLabels && !p.pureMode) {
-        const drawCallout = (
-          wx: number,
-          wy: number,
-          wz: number,
-          text: string,
-          color: string,
-          boxX: number,
-          boxY: number
-        ) => {
+        const drawCallout = (wx: number, wy: number, wz: number, text: string, color: string, boxX: number, boxY: number) => {
           const anchor = project(wx, wy, wz);
           ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
           const tw = ctx.measureText(text).width;
@@ -897,7 +789,6 @@ export default function App() {
 
         const isSideView = Math.abs(Math.sin(cam.yaw)) > 0.72;
         if (isSideView) {
-          // Side view: highlight the strict Z-axis layering in clean outer corners!
           drawCallout(X0, YA, 8, "上连杆层 L₁ (Z = +4..+11)", "#60a5fa", cssW - 196, 48);
           drawCallout(X0, YB, -8, "下连杆层 L₂ (Z = -11..-4)", "#93c5fd", 16, 48);
           drawCallout(0, kin.py, 14, "驱动斜连杆层 Ld (Z = +11..+17)", "#facc15", cssW - 210, cssH - 68);
@@ -909,7 +800,6 @@ export default function App() {
         }
       }
 
-      // Clamped status pill (top-left/right clean indicator)
       if (!p.pureMode && isClamped) {
         const msg = `夹紧保压 · 开口 ${Math.round(kin.jawGapMm)} mm · 夹持力 ${Math.round(liveGripForce)} N`;
         ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
@@ -927,16 +817,18 @@ export default function App() {
         ctx.fillText(msg, bx + 10, 25);
       }
 
-      // Bottom-left hint
       if (!p.pureMode) {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(12, cssH - 34, 248, 24, 6);
+        ctx.roundRect(12, cssH - 36, 252, 24, 6);
         ctx.fill();
-        ctx.fillStyle = "rgba(226, 232, 240, 0.86)";
+        ctx.stroke();
+        ctx.fillStyle = "rgba(226, 232, 240, 0.88)";
         ctx.font = "500 11px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textBaseline = "middle";
-        ctx.fillText("拖拽 360° 旋转 · 滚轮/双指缩放 · 双击复位", 20, cssH - 22);
+        ctx.fillText("拖拽 360° 旋转 · 滚轮/双指缩放 · 双击复位", 20, cssH - 24);
       }
 
       ctx.restore();
@@ -967,184 +859,126 @@ export default function App() {
   return (
     <Page
       title="平行连杆机械手夹爪 · 3D 动态交互实验台"
-      summary="对称双平行四边形连杆与中心推杆严格 Z 轴分层零穿模装配，直观演示指爪全程保持 0° 平行平动夹紧，并按虚功原理实时计算夹持力与防滑安全系数。"
+      summary="全封闭 3D 实体建模：对称双平行四边形连杆与中心推杆严格 5 层 Z 轴独立装配，全程保持指爪 0° 平行平动夹紧，实时计算虚功夹持力与防滑安全系数。"
       width="wide"
       lang="zh-Hans"
     >
-      {/* 1. 3D Interactive Viewport */}
       <Section
         heading="3D 严格分层装配与平行夹紧演示"
         caption={`当前指爪开口 W = ${calc.jawGapMm.toFixed(1)} mm · 指爪倾角恒为 0.00° · 驱动推杆力 F = ${actForceN} N`}
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button
-              label={playing ? "暂停开合" : "自动开合"}
-              onClick={() => setPlaying((v) => !v)}
-              variant="primary"
-              icon="play"
-            />
+            <Button label={playing ? "暂停开合" : "自动开合"} onClick={() => setPlaying((v) => !v)} variant="primary" icon="play" />
             <Button label="复位视角" onClick={resetCamera} variant="quiet" icon="refresh" />
           </div>
         }
       >
         <div
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 10,
-          }}
-        >
-          <Segmented<ViewPreset>
-            value={viewPreset}
-            onChange={applyViewPreset}
-            options={[
-              { value: "iso", label: "3D 轴测" },
-              { value: "front", label: "正视平动" },
-              { value: "side", label: "侧视分层" },
-              { value: "top", label: "俯视视角" },
-            ]}
-          />
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
-            <Toggle label="显示工件" value={showWorkpiece} onChange={setShowWorkpiece} />
-            <Toggle label="受力矢量" value={showForces} onChange={setShowForces} />
-            <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
-            <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
-          </div>
-        </div>
-
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: 470,
-            borderRadius: 14,
+            borderRadius: 16,
             overflow: "hidden",
             border: `1px solid ${theme.border.default}`,
-            background: "#080c16",
-            userSelect: "none",
+            background: "#070b14",
           }}
         >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
+          <div
             style={{
-              width: "100%",
-              height: "100%",
-              display: "block",
-              cursor: "grab",
-              touchAction: "none",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 10,
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 14px",
+              background: theme.bg.subtle,
+              borderBottom: `1px solid ${theme.border.subtle}`,
             }}
-          />
+          >
+            <Segmented<ViewPreset>
+              value={viewPreset}
+              onChange={applyViewPreset}
+              options={[
+                { value: "iso", label: "3D 轴测" },
+                { value: "front", label: "正视平动" },
+                { value: "side", label: "侧视分层" },
+                { value: "top", label: "俯视视角" },
+              ]}
+            />
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+              <Toggle label="显示工件" value={showWorkpiece} onChange={setShowWorkpiece} />
+              <Toggle label="受力矢量" value={showForces} onChange={setShowForces} />
+              <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
+              <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
+            </div>
+          </div>
+
+          <div style={{ position: "relative", width: "100%", height: 470, userSelect: "none" }}>
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onWheel={handleWheel}
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "block",
+                cursor: "grab",
+                touchAction: "none",
+              }}
+            />
+          </div>
         </div>
       </Section>
 
-      {/* 2. Interactive Controls */}
       <Section heading="开合度、驱动力与工件参数调节">
         <Grid columns={2}>
-          <Select<string>
-            label="待夹持工件宽度"
-            value={workpieceWidthStr}
-            onChange={setWorkpieceWidthStr}
-            options={WORKPIECE_OPTIONS}
-          />
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <Select<string> label="待夹持工件宽度" value={workpieceWidthStr} onChange={setWorkpieceWidthStr} options={WORKPIECE_OPTIONS} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
-              <span>手动开合角 α（拖动自动暂停演示）</span>
+              <span>手动开合角 α（拖动暂停演示）</span>
               <strong style={{ color: theme.text.primary }}>{calc.activeAlpha.toFixed(1)}°（开口 {calc.jawGapMm.toFixed(1)} mm）</strong>
             </div>
-            <input
-              type="range"
-              min={ALPHA_MIN_DEG}
-              max={ALPHA_MAX_DEG}
-              step={1}
-              value={Math.round(calc.activeAlpha)}
-              onChange={handleOpenChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={ALPHA_MIN_DEG} max={ALPHA_MAX_DEG} step={1} value={Math.round(calc.activeAlpha)} onChange={handleOpenChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
         </Grid>
 
         <Grid columns={3}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>中心推杆驱动力 F</span>
               <strong style={{ color: theme.text.primary }}>{actForceN} N</strong>
             </div>
-            <input
-              type="range"
-              min={60}
-              max={600}
-              step={20}
-              value={actForceN}
-              onChange={handleActForceChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={60} max={600} step={20} value={actForceN} onChange={handleActForceChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>指垫摩擦系数 μ</span>
               <strong style={{ color: theme.text.primary }}>{padMu.toFixed(2)}</strong>
             </div>
-            <input
-              type="range"
-              min={0.25}
-              max={0.85}
-              step={0.05}
-              value={padMu}
-              onChange={handleMuChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={0.25} max={0.85} step={0.05} value={padMu} onChange={handleMuChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>工件质量 m</span>
               <strong style={{ color: theme.text.primary }}>{objMassKg.toFixed(1)} kg</strong>
             </div>
-            <input
-              type="range"
-              min={0.5}
-              max={15}
-              step={0.5}
-              value={objMassKg}
-              onChange={handleMassChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={0.5} max={15} step={0.5} value={objMassKg} onChange={handleMassChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
         </Grid>
       </Section>
 
-      {/* 3. Real-time Gripping Mechanics */}
       <Section heading="平行运动学与夹持力校核">
         <Text>
           由于左右两侧均构成平行四边形机构（AB ∥ CD 且 AC = BD），无论推杆上下移动多少，指爪连杆 CD 始终保持绝对竖直（倾角 0°），因此夹持不同宽度工件时指面都能完整平行贴合。
         </Text>
         <Metrics
           metrics={[
-            {
-              value: `${calc.jawGapMm.toFixed(1)} mm`,
-              label: "当前指爪开口 W",
-              detail: calc.isClamped ? "已贴合工件夹紧" : "自由开合行程中",
-              tone: calc.isClamped ? "success" : undefined,
-            },
-            {
-              value: `${Math.round(calc.gripForceN)} N`,
-              label: "单侧指爪夹持力 Fg",
-              detail: `力放大比 Fg / F = ${calc.mechGain.toFixed(2)}`,
-            },
-            {
-              value: `${Math.round(calc.maxHoldForceN)} N`,
-              label: "双侧最大静摩擦力",
-              detail: `工件重力 G = ${calc.objWeightN.toFixed(1)} N`,
-            },
+            { value: `${calc.jawGapMm.toFixed(1)} mm`, label: "当前指爪开口 W", detail: calc.isClamped ? "已贴合工件夹紧" : "自由开合行程中", tone: calc.isClamped ? "success" : undefined },
+            { value: `${Math.round(calc.gripForceN)} N`, label: "单侧指爪夹持力 Fg", detail: `力放大比 Fg / F = ${calc.mechGain.toFixed(2)}` },
+            { value: `${Math.round(calc.maxHoldForceN)} N`, label: "双侧最大静摩擦力", detail: `工件重力 G = ${calc.objWeightN.toFixed(1)} N` },
             {
               value: `${calc.safetyFactor.toFixed(2)} ×`,
               label: "防滑安全系数 S",
@@ -1166,7 +1000,6 @@ export default function App() {
 
       <Divider />
 
-      {/* 4. Force Curve & Layering Specification */}
       <Section heading="夹持力随开口宽度变化曲线与分层结构表">
         <Grid columns={2}>
           <LineChart
