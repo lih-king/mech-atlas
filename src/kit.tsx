@@ -1,0 +1,662 @@
+import * as React from "react";
+import type {
+  CSSProperties,
+  ChangeEvent,
+  PointerEvent,
+  ReactNode,
+  SyntheticEvent,
+} from "react";
+
+export type { CSSProperties, ChangeEvent, PointerEvent, ReactNode, SyntheticEvent };
+export const useState = React.useState;
+export const useEffect = React.useEffect;
+export const useRef = React.useRef;
+export const useMemo = React.useMemo;
+export const useCallback = React.useCallback;
+
+const THEME = {
+  kind: "light" as "light" | "dark",
+  text: {
+    primary: "#1c2834",
+    secondary: "#4b5b6a",
+    tertiary: "#6b7c8a",
+    danger: "#b42318",
+    success: "#0f7a4a",
+    accent: "#1d4e89",
+  },
+  border: {
+    default: "#c9d3dc",
+    subtle: "#e2e8ee",
+    weak: "#e8eef3",
+    strong: "#9aabba",
+  },
+  bg: {
+    base: "#ffffff",
+    subtle: "#f4f7fa",
+  },
+  fill: {
+    accent: "#1d4e89",
+  },
+  radius: { md: 8, xl: 14 },
+  font: {
+    family: '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", sans-serif',
+    body: { fontSize: 14 },
+    body2: { fontSize: 13 },
+    mono: '"IBM Plex Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace',
+    caption: { fontSize: 12 },
+    label: { fontSize: 13 },
+  },
+  weight: { semibold: 600 },
+  dataviz: {
+    categorical: [
+      "#1d4e89",
+      "#c2410c",
+      "#0f766e",
+      "#b45309",
+      "#6d28d9",
+      "#0e7490",
+      "#be185d",
+      "#4d7c0f",
+      "#475569",
+      "#c2410c",
+      "#4338ca",
+      "#0f766e",
+    ],
+    areaAlpha: 0.14,
+    negative: "#b42318",
+  },
+};
+
+export function useGrokTheme() {
+  return THEME;
+}
+
+type Tone = "info" | "success" | "warning" | "danger" | "neutral" | string;
+
+const TONE_COLOR: Record<string, string> = {
+  info: "#1d4e89",
+  success: "#0f7a4a",
+  warning: "#b45309",
+  danger: "#b42318",
+  neutral: "#4b5b6a",
+};
+
+function toneColor(tone?: Tone) {
+  if (!tone) return THEME.text.primary;
+  return TONE_COLOR[tone] ?? THEME.text.primary;
+}
+
+function cellText(cell: unknown): ReactNode {
+  if (cell && typeof cell === "object" && !Array.isArray(cell) && "text" in (cell as object)) {
+    const typed = cell as { text: ReactNode; tone?: Tone };
+    return <span style={{ color: toneColor(typed.tone), fontWeight: typed.tone ? 600 : 400 }}>{typed.text}</span>;
+  }
+  return cell as ReactNode;
+}
+
+export function Page({
+  title,
+  summary,
+  children,
+  width,
+  lang,
+}: {
+  title?: ReactNode;
+  summary?: ReactNode;
+  children?: ReactNode;
+  width?: string;
+  lang?: string;
+}) {
+  return (
+    <article className={`gk-page${width === "wide" ? " gk-page-wide" : ""}`} lang={lang}>
+      {title ? <h1 className="gk-page-title">{title}</h1> : null}
+      {summary ? <p className="gk-page-summary">{summary}</p> : null}
+      <div className="gk-page-body">{children}</div>
+    </article>
+  );
+}
+
+export function Section({
+  heading,
+  caption,
+  children,
+  actions,
+  collapsible,
+  defaultOpen = true,
+}: {
+  heading?: ReactNode;
+  caption?: ReactNode;
+  children?: ReactNode;
+  actions?: ReactNode;
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = React.useState(defaultOpen);
+  const shown = collapsible ? open : true;
+  return (
+    <section className="gk-section">
+      <div className="gk-section-head">
+        <div className="gk-section-titles">
+          {heading ? (
+            collapsible ? (
+              <button type="button" className="gk-section-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+                <span className={`gk-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+                <h2>{heading}</h2>
+              </button>
+            ) : (
+              <h2>{heading}</h2>
+            )
+          ) : null}
+          {caption && shown ? <p className="gk-section-caption">{caption}</p> : null}
+        </div>
+        {actions ? <div className="gk-section-actions">{actions}</div> : null}
+      </div>
+      {shown ? <div className="gk-section-body">{children}</div> : null}
+    </section>
+  );
+}
+
+export function Grid({
+  columns = 2,
+  children,
+  plain,
+}: {
+  columns?: number;
+  children?: ReactNode;
+  plain?: boolean;
+}) {
+  const n = Math.max(1, Number(columns) || 1);
+  return (
+    <div
+      className={`gk-grid${plain ? " gk-grid-plain" : ""}`}
+      style={{ ["--gk-cols" as string]: String(n) }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function Text({ children }: { children?: ReactNode }) {
+  return <p className="gk-text">{children}</p>;
+}
+
+type SegOption<T extends string> = T | { value: T; label: ReactNode };
+
+export function Segmented<T extends string = string>({
+  options,
+  value,
+  onChange,
+}: {
+  options?: SegOption<T>[];
+  value?: T;
+  onChange?: (v: any) => void;
+}) {
+  return (
+    <div className="gk-seg" role="tablist">
+      {(options ?? []).map((opt) => {
+        const v = (typeof opt === "string" ? opt : opt.value) as T;
+        const label = typeof opt === "string" ? opt : opt.label;
+        const active = v === value;
+        return (
+          <button
+            key={String(v)}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            data-seg={String(v)}
+            className={`gk-seg-btn${active ? " is-active" : ""}`}
+            onClick={() => onChange?.(v as T)}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Toggle({
+  label,
+  value,
+  onChange,
+  disabled,
+}: {
+  label?: ReactNode;
+  value?: boolean;
+  onChange?: (v: any) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className={`gk-toggle${disabled ? " is-disabled" : ""}`}>
+      <input
+        type="checkbox"
+        checked={!!value}
+        disabled={disabled}
+        onChange={(e) => onChange?.(e.target.checked)}
+      />
+      <span className="gk-toggle-ui" aria-hidden="true" />
+      {label ? <span className="gk-toggle-label">{label}</span> : null}
+    </label>
+  );
+}
+
+function ButtonIcon({ name }: { name?: string }) {
+  if (name === "play") {
+    return (
+      <svg className="gk-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5 3.2v9.6L13 8 5 3.2z" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (name === "refresh") {
+    return (
+      <svg className="gk-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M13.2 8A5.2 5.2 0 1 1 11 3.7"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <path d="M11.1 1.8v3.2H8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return null;
+}
+
+export function Button({
+  label,
+  onClick,
+  variant,
+  icon,
+  disabled,
+  children,
+}: {
+  label?: ReactNode;
+  onClick?: () => void;
+  variant?: string;
+  icon?: string;
+  disabled?: boolean;
+  children?: ReactNode;
+}) {
+  const kind = variant === "primary" ? "primary" : variant === "quiet" ? "quiet" : "default";
+  return (
+    <button type="button" className={`gk-btn gk-btn-${kind}`} onClick={onClick} disabled={disabled}>
+      <ButtonIcon name={icon} />
+      {label ?? children}
+    </button>
+  );
+}
+
+export function Rows({
+  rows,
+}: {
+  rows?: Array<{ title?: ReactNode; detail?: ReactNode; meta?: ReactNode }>;
+}) {
+  return (
+    <div className="gk-rows">
+      {(rows ?? []).map((row, i) => (
+        <div className="gk-row" key={i}>
+          <div>
+            <div className="gk-row-title">{row.title}</div>
+            {row.detail ? <div className="gk-row-detail">{row.detail}</div> : null}
+          </div>
+          {row.meta != null ? <div className="gk-row-meta">{row.meta}</div> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Table({
+  columns,
+  rows,
+  align,
+}: {
+  columns?: ReactNode[];
+  rows?: unknown[][];
+  align?: Array<"start" | "center" | "end" | "left" | "right" | string>;
+}) {
+  const alignOf = (i: number) => {
+    const a = align?.[i];
+    if (a === "end" || a === "right") return "right" as const;
+    if (a === "center") return "center" as const;
+    return "left" as const;
+  };
+  return (
+    <div className="gk-table-wrap">
+      <table className="gk-table">
+        <thead>
+          <tr>
+            {(columns ?? []).map((col, i) => (
+              <th key={i} style={{ textAlign: alignOf(i) }}>
+                {col}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {(rows ?? []).map((row, i) => (
+            <tr key={i}>
+              {(row ?? []).map((cell, j) => (
+                <td key={j} style={{ textAlign: alignOf(j) }}>
+                  {cellText(cell)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Callout({
+  lead,
+  children,
+  tone = "info",
+}: {
+  lead?: ReactNode;
+  children?: ReactNode;
+  tone?: Tone;
+}) {
+  return (
+    <div className={`gk-callout gk-callout-${tone || "info"}`}>
+      {lead ? <strong className="gk-callout-lead">{lead}</strong> : null}
+      {children ? <div className="gk-callout-body">{children}</div> : null}
+    </div>
+  );
+}
+
+export function Equation({ children }: { children?: ReactNode }) {
+  return <div className="gk-eq">{children}</div>;
+}
+
+export function Frac({
+  num,
+  den,
+  children,
+}: {
+  num?: ReactNode;
+  den?: ReactNode;
+  children?: ReactNode;
+}) {
+  if (children != null && num == null && den == null) return <span>{children}</span>;
+  return (
+    <span className="gk-frac">
+      <span className="gk-frac-num">{num}</span>
+      <span className="gk-frac-den">{den}</span>
+    </span>
+  );
+}
+
+export function Paren({ children }: { children?: ReactNode }) {
+  return <span className="gk-paren">({children})</span>;
+}
+
+export function Pow({
+  base,
+  exp,
+  children,
+}: {
+  base?: ReactNode;
+  exp?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <span className="gk-pow">
+      {base ?? children}
+      {exp != null ? <sup>{exp}</sup> : null}
+    </span>
+  );
+}
+
+export function Sqrt({ children }: { children?: ReactNode }) {
+  return (
+    <span className="gk-sqrt">
+      <span className="gk-sqrt-sym">√</span>
+      <span className="gk-sqrt-body">{children}</span>
+    </span>
+  );
+}
+
+export function Divider() {
+  return <hr className="gk-divider" />;
+}
+
+export function Metrics({
+  items,
+  metrics,
+}: {
+  items?: Array<{ label?: ReactNode; value?: unknown; detail?: ReactNode; tone?: Tone }>;
+  metrics?: Array<{ label?: ReactNode; value?: unknown; detail?: ReactNode; tone?: Tone }>;
+}) {
+  const list = metrics ?? items ?? [];
+  return (
+    <div className="gk-metrics">
+      {list.map((m, i) => (
+        <div className={`gk-metric${m.tone ? ` gk-metric-${m.tone}` : ""}`} key={i}>
+          <div className="gk-metric-label">{m.label}</div>
+          <div className="gk-metric-value" style={{ color: m.tone ? toneColor(m.tone) : undefined }}>
+            {cellText(m.value)}
+          </div>
+          {m.detail ? <div className="gk-metric-detail">{m.detail}</div> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type SelectOption<T extends string> = T | { value: T; label: ReactNode };
+
+export function Select<T extends string = string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options?: SelectOption<T>[];
+  value?: T;
+  onChange?: (v: any) => void;
+  label?: ReactNode;
+}) {
+  return (
+    <label className="gk-select">
+      {label ? <span className="gk-select-label">{label}</span> : null}
+      <select value={value} onChange={(e) => onChange?.(e.target.value as T)}>
+        {(options ?? []).map((opt) => {
+          const v = (typeof opt === "string" ? opt : opt.value) as T;
+          const text = typeof opt === "string" ? opt : opt.label;
+          return (
+            <option key={String(v)} value={v}>
+              {text as string}
+            </option>
+          );
+        })}
+      </select>
+    </label>
+  );
+}
+
+export function Slider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  display,
+}: {
+  label?: ReactNode;
+  value?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange?: (v: number) => void;
+  display?: ReactNode;
+}) {
+  return (
+    <label className="gk-slider">
+      <span className="gk-slider-head">
+        <span>{label}</span>
+        <span className="gk-slider-value">{display ?? value}</span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange?.(Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+type ChartPoint = { label?: string; value?: number; x?: number; y?: number };
+type ChartLine = { label?: string; values?: number[] };
+type ChartAnnotation = { at?: number | "zero" | string; value?: number; label?: string };
+
+function asPoints(points: unknown): { label: string; value: number }[] {
+  if (!Array.isArray(points)) return [];
+  return points.map((p, i) => {
+    if (typeof p === "number") return { label: String(i), value: p };
+    if (Array.isArray(p)) return { label: String(p[0] ?? i), value: Number(p[1] ?? 0) };
+    const obj = p as ChartPoint;
+    return {
+      label: String(obj.label ?? obj.x ?? i),
+      value: Number(obj.value ?? obj.y ?? 0),
+    };
+  });
+}
+
+export function LineChart({
+  points,
+  lines,
+  labels,
+  floor,
+  ceiling,
+  unit,
+  format,
+  annotations,
+  secondary,
+  series,
+}: {
+  points?: unknown;
+  lines?: ChartLine[];
+  labels?: string[];
+  floor?: number;
+  ceiling?: number;
+  unit?: string;
+  format?: (v: number) => string;
+  annotations?: ChartAnnotation[];
+  secondary?: { label?: string; values?: number[] };
+  series?: Array<{ data?: unknown; points?: unknown; name?: string }>;
+}) {
+  const primary = asPoints(points ?? series?.[0]?.data ?? series?.[0]?.points);
+  const extra: { name: string; values: number[] }[] = [];
+  for (const line of lines ?? []) {
+    extra.push({ name: line.label ?? "系列", values: (line.values ?? []).map(Number) });
+  }
+  if (secondary?.values) extra.push({ name: secondary.label ?? "对照", values: secondary.values.map(Number) });
+  if (series && series.length > 1) {
+    for (const s of series.slice(1)) {
+      extra.push({
+        name: s.name ?? "系列",
+        values: asPoints(s.data ?? s.points).map((p) => p.value),
+      });
+    }
+  }
+
+  const allValues = [...primary.map((p) => p.value), ...extra.flatMap((s) => s.values)].filter((n) => Number.isFinite(n));
+  const yMin = Number.isFinite(floor as number) ? (floor as number) : Math.min(0, ...allValues, 0);
+  const yMaxRaw = Number.isFinite(ceiling as number) ? (ceiling as number) : Math.max(1, ...allValues, 1);
+  const yMax = yMaxRaw === yMin ? yMin + 1 : yMaxRaw;
+  const n = Math.max(primary.length, ...extra.map((s) => s.values.length), 1);
+
+  const W = 640;
+  const H = 248;
+  const padL = 46;
+  const padR = 16;
+  const padT = 18;
+  const padB = 36;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xAt = (i: number) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+  const yAt = (v: number) => padT + (1 - (v - yMin) / (yMax - yMin)) * plotH;
+  const fmt = (v: number) => (format ? format(v) : `${Number(v.toFixed(2))}${unit ?? ""}`);
+  const colors = THEME.dataviz.categorical;
+  const primaryName = labels?.[0] ?? "数值";
+  const ticks = 4;
+  const yTicks = Array.from({ length: ticks + 1 }, (_, i) => yMin + ((yMax - yMin) * i) / ticks);
+
+  const pathOf = (values: number[]) =>
+    values
+      .map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`)
+      .join(" ");
+
+  const xLabelIdx = n <= 8 ? primary.map((_, i) => i) : [0, Math.floor((n - 1) / 2), n - 1];
+
+  return (
+    <div className="gk-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={primaryName}>
+        {yTicks.map((tv, i) => {
+          const y = yAt(tv);
+          return (
+            <g key={i}>
+              <line x1={padL} x2={W - padR} y1={y} y2={y} className="gk-chart-grid" />
+              <text x={padL - 8} y={y + 4} textAnchor="end" className="gk-chart-tick">
+                {fmt(tv)}
+              </text>
+            </g>
+          );
+        })}
+        {(annotations ?? []).map((ann, i) => {
+          const yVal = ann.at === "zero" ? 0 : typeof ann.value === "number" ? ann.value : typeof ann.at === "number" ? ann.at : null;
+          if (yVal == null || yVal < yMin || yVal > yMax) return null;
+          const y = yAt(yVal);
+          return (
+            <g key={`a${i}`}>
+              <line x1={padL} x2={W - padR} y1={y} y2={y} className="gk-chart-ann" />
+              {ann.label ? (
+                <text x={W - padR} y={y - 6} textAnchor="end" className="gk-chart-ann-label">
+                  {ann.label}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+        {primary.length > 0 ? (
+          <path d={pathOf(primary.map((p) => p.value))} fill="none" stroke={colors[0]} strokeWidth="2.2" />
+        ) : null}
+        {extra.map((s, si) => (
+          <path
+            key={s.name + si}
+            d={pathOf(s.values)}
+            fill="none"
+            stroke={colors[(si + 1) % colors.length]}
+            strokeWidth="2.2"
+          />
+        ))}
+        {xLabelIdx.map((i) => (
+          <text key={i} x={xAt(i)} y={H - 12} textAnchor="middle" className="gk-chart-tick">
+            {primary[i]?.label ?? String(i)}
+          </text>
+        ))}
+      </svg>
+      <div className="gk-chart-legend">
+        <span>
+          <i style={{ background: colors[0] }} />
+          {primaryName}
+        </span>
+        {extra.map((s, si) => (
+          <span key={s.name + si}>
+            <i style={{ background: colors[(si + 1) % colors.length] }} />
+            {s.name}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

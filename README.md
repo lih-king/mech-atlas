@@ -1,3 +1,25 @@
-# New repo
+# 3D 机械设计交互图鉴 · 23 讲
 
-This repo was created by a Cursor cloud agent.
+统一的交互式三维机械设计展示网页。收录 23 个可拖动旋转的实验台，覆盖齿轮传动、连杆机构、凸轮与间歇、螺旋与直线、带链与轴承、联轴器与离合、刀具与切削。
+
+## 本地运行
+
+```bash
+npm install
+npm run dev
+```
+
+生产构建：
+
+```bash
+npm run build
+npm run preview
+```
+
+## 路由
+
+- 总览：`#/`
+- 单页实验台：`#/m/06`
+- 直达链接：`?id=6`
+
+浏览器前进/后退与直接打开某一讲均可使用。

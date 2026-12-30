@@ -1,0 +1,209 @@
+[
+  {
+    "num": 1,
+    "id": "dce717ee-7e2c-421e-a0f5-3ed51d353b47",
+    "file": "pages/m01_dce717ee.tsx",
+    "title": "车刀标注角度",
+    "category": "刀具与切削",
+    "summary": "3D 车刀正交/法平面几何角度标注、实体工件与纯净切削动态演示",
+    "bytes": 72122
+  },
+  {
+    "num": 2,
+    "id": "712f35ca-203a-4cac-9f45-6c7fde7b74dd",
+    "file": "pages/m02_712f35ca.tsx",
+    "title": "渐开线齿轮啮合",
+    "category": "齿轮传动",
+    "summary": "标准外啮合直齿圆柱渐开线齿轮、分度圆/基圆/压力角与啮合线动态演示",
+    "bytes": 45922
+  },
+  {
+    "num": 3,
+    "id": "abe62594-d836-4cae-b89f-48f3768165b7",
+    "file": "pages/m03_abe62594.tsx",
+    "title": "平面四杆机构",
+    "category": "连杆机构",
+    "summary": "曲柄摇杆/双曲柄/双摇杆格拉肖夫判据、传动角与急回死点 3D 分层实验台",
+    "bytes": 60464
+  },
+  {
+    "num": 4,
+    "id": "f57f56c6-87a4-468d-88a5-b57050645f05",
+    "file": "pages/m04_f57f56c6.tsx",
+    "title": "凸轮机构与运动规律",
+    "category": "凸轮与间歇",
+    "summary": "盘形凸轮与滚子从动件、等速/等加速/简谐运动规律与位移速度曲线",
+    "bytes": 46173
+  },
+  {
+    "num": 5,
+    "id": "4094bf02-5421-4015-8722-7f7f3f8f3f71",
+    "file": "pages/m05_4094bf02.tsx",
+    "title": "行星齿轮减速器（2K-H）",
+    "category": "齿轮传动",
+    "summary": "太阳轮、三颗行星轮、行星架与内齿圈三种固定模式及同心/装配条件校验",
+    "bytes": 40252
+  },
+  {
+    "num": 6,
+    "id": "824e330b-b952-48da-8b9b-3068193145ec",
+    "file": "pages/m06_824e330b.tsx",
+    "title": "蜗轮蜗杆传动",
+    "category": "齿轮传动",
+    "summary": "90° 交错轴喉部蜗轮蜗杆真实啮合、中间平面剖视与自锁反驱测试",
+    "bytes": 38235
+  },
+  {
+    "num": 7,
+    "id": "02088ddc-0ed3-4791-acfc-98a2f2b26866",
+    "file": "pages/m07_02088ddc.tsx",
+    "title": "曲柄滑块机构",
+    "category": "连杆机构",
+    "summary": "对心/偏置曲柄滑块、上下死点（TDC/BDC）行程与往复速度曲线",
+    "bytes": 54506
+  },
+  {
+    "num": 8,
+    "id": "86ce7e70-c2f6-4042-809e-3f469b410053",
+    "file": "pages/m08_86ce7e70.tsx",
+    "title": "槽轮间歇运动机构",
+    "category": "凸轮与间歇",
+    "summary": "马耳他十字槽轮圆销拨动与锁止弧间歇停歇、动停比与多槽数切换",
+    "bytes": 43492
+  },
+  {
+    "num": 9,
+    "id": "9d4973d4-8357-4ae6-8bc6-2e16ba581fdd",
+    "file": "pages/m09_9d4973d4.tsx",
+    "title": "滚珠丝杠副",
+    "category": "螺旋与直线",
+    "summary": "丝杠滚道、外循环回珠管、可剖视螺母与双直线导轨进给效率计算",
+    "bytes": 52390
+  },
+  {
+    "num": 10,
+    "id": "f74e1719-0a09-406e-8d92-59c39614424a",
+    "file": "pages/m10_f74e1719.tsx",
+    "title": "圆锥齿轮正交传动",
+    "category": "齿轮传动",
+    "summary": "90° 共顶直齿锥齿轮正交啮合、节锥角与三维受力分解（Ft/Fr/Fa）",
+    "bytes": 39227
+  },
+  {
+    "num": 11,
+    "id": "6027369b-0ef4-4aac-bec1-80ddf2981d71",
+    "file": "pages/m11_6027369b.tsx",
+    "title": "棘轮单向间歇机构",
+    "category": "凸轮与间歇",
+    "summary": "主动摇杆驱动棘爪、防逆转止回棘爪与单向阶梯输出角度曲线",
+    "bytes": 46238
+  },
+  {
+    "num": 12,
+    "id": "89d6da60-9e5d-47c9-970d-8d59b3ead267",
+    "file": "pages/m12_89d6da60.tsx",
+    "title": "万向节（虎克铰）",
+    "category": "联轴器与离合",
+    "summary": "单万向节不等速与双万向节 Z 型等速传动切换及 ω₂/ω₁ 波动曲线",
+    "bytes": 43318
+  },
+  {
+    "num": 13,
+    "id": "7952cad6-bc65-4b8f-bbdd-8db9353d65cf",
+    "file": "pages/m13_7952cad6.tsx",
+    "title": "汽车锥齿轮差速器",
+    "category": "齿轮传动",
+    "summary": "主动小锥齿、盆齿、可半剖壳体与双行星锥齿轮，直线/转弯/打滑 nL+nR=2n0 验证",
+    "bytes": 37244
+  },
+  {
+    "num": 14,
+    "id": "4c32e136-defe-4363-aa0f-76020d025bf7",
+    "file": "pages/m14_4c32e136.tsx",
+    "title": "摆动导杆机构（牛头刨床）",
+    "category": "连杆机构",
+    "summary": "双轨真开槽摆动导杆与滑枕急回机构、极位夹角 θ 与行程速比系数 K",
+    "bytes": 46625
+  },
+  {
+    "num": 15,
+    "id": "fc9a284d-9d93-4bf3-8c7f-0219762b6f8e",
+    "file": "pages/m15_fc9a284d.tsx",
+    "title": "同步带传动",
+    "category": "带链与轴承",
+    "summary": "齿形同步带与大小带轮 1:1 啮合、松边张紧轮压入与紧松边张力计算",
+    "bytes": 44809
+  },
+  {
+    "num": 16,
+    "id": "bc002f94-5763-4da4-9e21-a4f36055be80",
+    "file": "pages/m16_bc002f94.tsx",
+    "title": "深沟球滚动轴承",
+    "category": "带链与轴承",
+    "summary": "内外圈半剖、冲压浪形保持架、纯滚动钢球公转自转与底部承载区 Stribeck 受力",
+    "bytes": 42621
+  },
+  {
+    "num": 17,
+    "id": "f3ed2ad2-6d82-4a32-938b-2df8ee1e02f6",
+    "file": "pages/m17_f3ed2ad2.tsx",
+    "title": "齿轮齿条转向机构",
+    "category": "螺旋与直线",
+    "summary": "小齿轮与水平齿条转向、半剖啮合特写与阿克曼左右前轮内大外小转角",
+    "bytes": 51698
+  },
+  {
+    "num": 18,
+    "id": "7ade0292-4ed3-4155-89e9-4aacac2d9654",
+    "file": "pages/m18_7ade0292.tsx",
+    "title": "螺旋千斤顶",
+    "category": "螺旋与直线",
+    "summary": "30° 梯形螺纹螺杆螺母半剖啮合、举升手力计算与「松手测自锁」体验",
+    "bytes": 46872
+  },
+  {
+    "num": 19,
+    "id": "fe3078e8-4a42-409f-855c-2b33882498c1",
+    "file": "pages/m19_fe3078e8.tsx",
+    "title": "滚子链传动与多边形效应",
+    "category": "带链与轴承",
+    "summary": "逐节内外链板销轴滚子 1:1 落槽、少齿多边形效应余弦链速脉动波形",
+    "bytes": 41549
+  },
+  {
+    "num": 20,
+    "id": "d2fce053-e41e-4ead-8786-bccf036e6f26",
+    "file": "pages/m20_d2fce053.tsx",
+    "title": "十字滑块联轴器（欧德汉姆）",
+    "category": "联轴器与离合",
+    "summary": "轴向微爆炸看清正交榫槽配合、中间盘 2ω 圆周轨迹与偏心等速验证",
+    "bytes": 40532
+  },
+  {
+    "num": 21,
+    "id": "9b502317-7180-477f-9b6b-2365816e06b9",
+    "file": "pages/m21_9b502317.tsx",
+    "title": "不完全齿轮间歇机构",
+    "category": "凸轮与间歇",
+    "summary": "主动局部齿段 + 深月牙锁止凹弧星盘，双层错位清晰演示分度与停歇锁死",
+    "bytes": 34570
+  },
+  {
+    "num": 22,
+    "id": "fa8726a5-d9aa-4294-9fda-7e8beb541230",
+    "file": "pages/m22_fa8726a5.tsx",
+    "title": "单片摩擦离合器",
+    "category": "联轴器与离合",
+    "summary": "飞轮、从动摩擦盘、压盘与膜片弹簧轴向爆炸/踏板行程半联动打滑演示",
+    "bytes": 45475
+  },
+  {
+    "num": 23,
+    "id": "18f8688c-1748-4e4f-a24b-ce8b64e33eb4",
+    "file": "pages/m23_18f8688c.tsx",
+    "title": "平行连杆机械手夹爪",
+    "category": "连杆机构",
+    "summary": "对称双平行四边形连杆 0° 平行平动夹紧、虚功夹持力曲线与防滑安全系数",
+    "bytes": 43536
+  }
+]
