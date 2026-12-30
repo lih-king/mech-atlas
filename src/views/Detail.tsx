@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   CATEGORIES,
   CATEGORY_TONE,
@@ -24,6 +24,11 @@ export function Detail({ num, sidebarOpen, onToggleSidebar, drawerOpen, onDrawer
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("全部");
   const Page = useMemo(() => lazyPage(num), [num]);
+  const [notesOpen, setNotesOpen] = useState(false);
+
+  useEffect(() => {
+    setNotesOpen(false);
+  }, [num]);
 
   if (!item) {
     return (
@@ -168,6 +173,44 @@ export function Detail({ num, sidebarOpen, onToggleSidebar, drawerOpen, onDrawer
             </Suspense>
           </ErrorBoundary>
         </div>
+
+        <section className={`notes-panel${notesOpen ? " is-open" : ""}`}>
+          <button
+            type="button"
+            className="notes-toggle"
+            aria-expanded={notesOpen}
+            onClick={() => setNotesOpen((open) => !open)}
+          >
+            <span>原理与应用场景</span>
+            <span className="notes-toggle-hint">{notesOpen ? "收起" : "展开"}</span>
+          </button>
+          {notesOpen ? (
+            <div className="notes-body">
+              <div className="notes-block">
+                <h3>工作原理</h3>
+                <p>{item.principle}</p>
+              </div>
+              <div className="notes-block">
+                <h3>核心特点与设计要点</h3>
+                <ul>
+                  {item.highlights.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+              <div className="notes-block">
+                <h3>典型应用场景</h3>
+                <div className="app-tags">
+                  {item.applications.map((tag) => (
+                    <span key={tag} className="app-tag">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </section>
       </div>
     </div>
   );

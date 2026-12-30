@@ -252,7 +252,7 @@ export default function App() {
 
       if (playing) {
         const omega1 = (rpm1 * Math.PI * 2) / 60;
-        theta1Ref.current = (theta1Ref.current + omega1 * dt) % (Math.PI * 200);
+        theta1Ref.current += omega1 * dt;
       }
 
       const rect = canvas.getBoundingClientRect();
@@ -465,6 +465,22 @@ export default function App() {
             const a1 = arcStart + ((i + 1) / convexSegs) * (arcEnd - arcStart);
             pushExtrudedSector(x1, rLockInner, rLockConvex, a0, a1, zL0, zL1, lockConvexRgb);
           }
+          // 封死锁止凸弧盘起止两侧径向端面
+          for (const endA of [arcStart, arcEnd]) {
+            const ca = Math.cos(endA);
+            const sa = Math.sin(endA);
+            pushDoubleSidedQuad(
+              [
+                toView(x1 + rLockInner * ca, rLockInner * sa, zL0),
+                toView(x1 + rLockConvex * ca, rLockConvex * sa, zL0),
+                toView(x1 + rLockConvex * ca, rLockConvex * sa, zL1),
+                toView(x1 + rLockInner * ca, rLockInner * sa, zL1),
+              ],
+              lockConvexRgb,
+              0.34,
+              palette.stroke,
+            );
+          }
         }
 
         // 2b. 从动轮锁止凹弧星盘（共 N 个工位，每个停歇位对应一个 12mm 深凹弧月牙槽，精确包合主动锁止凸弧！）
@@ -524,10 +540,12 @@ export default function App() {
           bRing.push(toView(cx + rShaft * Math.cos(a), rShaft * Math.sin(a), zS0));
         }
         const cF = toView(cx, 0, zS1);
+        const cB = toView(cx, 0, zS0);
         for (let i = 0; i < segs; i += 1) {
           const next = (i + 1) % segs;
           pushDoubleSidedQuad([bRing[i], fRing[i], fRing[next], bRing[next]], shaftRgb, 0.38);
           pushDoubleSidedQuad([cF, fRing[i], fRing[next], cF], shaftRgb, 0.26);
+          pushDoubleSidedQuad([cB, bRing[next], bRing[i], cB], shaftRgb, 0.26);
         }
       };
       pushShaft(x1, t1);

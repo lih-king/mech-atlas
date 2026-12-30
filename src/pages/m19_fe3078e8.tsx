@@ -372,7 +372,7 @@ export default function App() {
 
       if (playing) {
         const omega1 = (rpm1 * Math.PI * 2) / 60;
-        theta1Ref.current = (theta1Ref.current + omega1 * dt) % (Math.PI * 200);
+        theta1Ref.current += omega1 * dt;
       }
 
       const rect = canvas.getBoundingClientRect();
@@ -505,11 +505,20 @@ export default function App() {
           sF.push(toView(cx + rShaft * Math.cos(a), rShaft * Math.sin(a), shaftW));
           sB.push(toView(cx + rShaft * Math.cos(a), rShaft * Math.sin(a), -shaftW));
         }
+        const hInF: Vec3[] = [];
+        const hInB: Vec3[] = [];
+        for (let i = 0; i < segs; i += 1) {
+          const a = rot + (i / segs) * Math.PI * 2;
+          hInF.push(toView(cx + rShaft * Math.cos(a), rShaft * Math.sin(a), hubW));
+          hInB.push(toView(cx + rShaft * Math.cos(a), rShaft * Math.sin(a), -hubW));
+        }
         const cF = toView(cx, 0, shaftW);
         const cB = toView(cx, 0, -shaftW);
         for (let i = 0; i < segs; i += 1) {
           const next = (i + 1) % segs;
           pushDoubleSidedQuad([hB[i], hF[i], hF[next], hB[next]], rgb, 0.3);
+          pushDoubleSidedQuad([hInF[i], hF[i], hF[next], hInF[next]], rgb, 0.26);
+          pushDoubleSidedQuad([hInB[i], hInB[next], hB[next], hB[i]], rgb, 0.26);
           pushDoubleSidedQuad([sB[i], sF[i], sF[next], sB[next]], shaftRgb, 0.38);
           pushDoubleSidedQuad([cF, sF[i], sF[next], cF], shaftRgb, 0.25);
           pushDoubleSidedQuad([cB, sB[next], sB[i], cB], shaftRgb, 0.25);
@@ -534,6 +543,8 @@ export default function App() {
 
           pushDoubleSidedQuad([p0F, p1F, p2F, p3F], rgb, 0.24);
           pushDoubleSidedQuad([p0B, p3B, p2B, p1B], rgb, 0.24);
+          // 轮盘齿根圆弧外侧壁（封死相邻两齿间的空腔）
+          pushDoubleSidedQuad([p1B, p1F, p2F, p2B], rgb, 0.3);
 
           // 独立 3D 链齿块（位于两滚子之间）
           const aBaseL = aMid - step * 0.26;
@@ -604,12 +615,16 @@ export default function App() {
           rf.push(toView(pA.x + rRol * Math.cos(a), pA.y + rRol * Math.sin(a), zRol));
           rb.push(toView(pA.x + rRol * Math.cos(a), pA.y + rRol * Math.sin(a), -zRol));
         }
+        const rCF = toView(pA.x, pA.y, zRol);
+        const rCB = toView(pA.x, pA.y, -zRol);
         for (let j = 0; j < rSegs; j += 1) {
           const next = (j + 1) % rSegs;
           pushDoubleSidedQuad([rb[j], rf[j], rf[next], rb[next]], rollerRgb, 0.48);
+          pushDoubleSidedQuad([rCF, rf[j], rf[next], rCF], rollerRgb, 0.32);
+          pushDoubleSidedQuad([rCB, rb[next], rb[j], rCB], rollerRgb, 0.32);
         }
 
-        // 2b. 销轴端头（z = ±9.4，高对比度红宝石色，一眼看清链节移动）
+        // 2b. 实心圆柱销轴（贯穿内外链板 z ∈ [-9.4, +9.4]，含侧壁与红宝石端面）
         const rPin = 2.0;
         const zPin = 9.4;
         const pF0 = toView(pA.x - rPin, pA.y - rPin, zPin);
@@ -622,6 +637,10 @@ export default function App() {
         const pB3 = toView(pA.x - rPin, pA.y + rPin, -zPin);
         pushDoubleSidedQuad([pF0, pF1, pF2, pF3], pinRgb, 0.5);
         pushDoubleSidedQuad([pB0, pB3, pB2, pB1], pinRgb, 0.5);
+        pushDoubleSidedQuad([pB0, pF0, pF1, pB1], pinRgb, 0.4);
+        pushDoubleSidedQuad([pB1, pF1, pF2, pB2], pinRgb, 0.4);
+        pushDoubleSidedQuad([pB2, pF2, pF3, pB3], pinRgb, 0.4);
+        pushDoubleSidedQuad([pB3, pF3, pF0, pB0], pinRgb, 0.4);
 
         // 2c. 交替内外链板（严格 Z 分层：内链板 ±[4.6, 6.4]，外链板 ±[6.7, 8.6]，绝对不与链轮 ±3.0 穿模！）
         const isOuter = i % 2 === 0;
@@ -655,6 +674,8 @@ export default function App() {
           pushDoubleSidedQuad(qA, plateRgb, 0.28);
           pushDoubleSidedQuad([qA[0], qB[0], qB[1], qA[1]], plateRgb, 0.34);
           pushDoubleSidedQuad([qA[2], qB[2], qB[3], qA[3]], plateRgb, 0.34);
+          pushDoubleSidedQuad([qA[1], qB[1], qB[2], qA[2]], plateRgb, 0.32);
+          pushDoubleSidedQuad([qA[3], qB[3], qB[0], qA[0]], plateRgb, 0.32);
         }
       }
 

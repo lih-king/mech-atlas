@@ -786,7 +786,7 @@ export default function App() {
       drawn.sort((a, b2) => a.z - b2.z);
 
       for (const item of drawn) {
-        if (item.n.z < -0.02 && item.f.alpha > 0.95) continue;
+        if (item.n.z < -0.38 && item.f.alpha > 0.95) continue;
         const dist = 220;
         ctx.beginPath();
         item.vp.forEach((p, idx) => {

@@ -1,4 +1,5 @@
 import manifest from "./data/manifest.json";
+import { engineeringFor, type EngineeringNotes } from "./data/engineering";
 
 export type Mechanism = {
   num: number;
@@ -7,9 +8,40 @@ export type Mechanism = {
   title: string;
   category: string;
   summary: string;
+  principle: string;
+  highlights: string[];
+  applications: string[];
 };
 
-export const MECHANISMS = manifest as Mechanism[];
+type ManifestItem = {
+  num: number;
+  id: string;
+  file: string;
+  title: string;
+  category: string;
+  summary: string;
+};
+
+function withEngineering(item: ManifestItem): Mechanism {
+  const notes: EngineeringNotes = engineeringFor(item.num) ?? {
+    principle: item.summary,
+    highlights: [],
+    applications: [],
+  };
+  return {
+    num: item.num,
+    id: item.id,
+    file: item.file,
+    title: item.title,
+    category: item.category,
+    summary: item.summary,
+    principle: notes.principle,
+    highlights: notes.highlights,
+    applications: notes.applications,
+  };
+}
+
+export const MECHANISMS = (manifest as ManifestItem[]).map(withEngineering);
 
 export const CATEGORIES = [
   "齿轮传动",
@@ -42,6 +74,17 @@ export function findMechanism(num: number) {
 export function matchesQuery(item: Mechanism, query: string) {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const hay = `${padNum(item.num)} ${item.num} ${item.title} ${item.category} ${item.summary}`.toLowerCase();
+  const hay = [
+    padNum(item.num),
+    String(item.num),
+    item.title,
+    item.category,
+    item.summary,
+    item.principle,
+    item.highlights.join(" "),
+    item.applications.join(" "),
+  ]
+    .join(" ")
+    .toLowerCase();
   return hay.includes(q);
 }

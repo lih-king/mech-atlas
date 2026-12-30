@@ -287,12 +287,12 @@ export default function App() {
       if (playing) {
         const omega1 = (rpm1 * Math.PI * 2) / 60;
         if (!reverseTest) {
-          theta1Ref.current = (theta1Ref.current + omega1 * dt) % (Math.PI * 200);
+          theta1Ref.current += omega1 * dt;
           jamPhaseRef.current = 0;
         } else if (geom.selfLocked) {
           jamPhaseRef.current += dt * 16;
         } else {
-          theta1Ref.current = (theta1Ref.current - omega1 * 0.65 * dt + Math.PI * 200) % (Math.PI * 200);
+          theta1Ref.current -= omega1 * 0.65 * dt;
         }
       }
 
@@ -413,34 +413,76 @@ export default function App() {
       const rHub2 = Math.min(geom.rf2Mid * 0.46, 22);
       const rWeb2 = geom.rf2Mid - 5;
 
-      // 蜗轮轮毂、辐板与中心轴（拆为逐齿扇区确保局部深度排序零遮挡）
+      // 蜗轮轮毂凸台、辐板、轮缘台阶与实心中心轴（全封闭端盖，绝无空心管）
       const rShaft2 = Math.min(rHub2 * 0.48, 9);
       const shaft2Z = geom.wheelHalfB + 11;
+      const zShaftFront = sectionMidplane ? 0 : shaft2Z;
+      const zWebBack = -geom.wheelHalfB * 0.72;
+      const zWebFront = sectionMidplane ? 0 : geom.wheelHalfB * 0.72;
+      const zHubBack = -geom.wheelHalfB * 0.94;
+      const zHubFront = sectionMidplane ? 0 : geom.wheelHalfB * 0.94;
+      const wheelShaftCenterF = toView(0, 0, zShaftFront);
+      const wheelShaftCenterB = toView(0, 0, -shaft2Z);
+      const rfRimBack = wheelRfAt(-geom.wheelHalfB);
+      const rfRimFront = wheelRfAt(zMaxVisible);
+
       for (let k = 0; k < z2; k += 1) {
         const a0 = -Math.PI / 2 + theta2 + k * step2;
         const a1 = a0 + step2;
+        const c0 = Math.cos(a0);
+        const s0 = Math.sin(a0);
+        const c1 = Math.cos(a1);
+        const s1 = Math.sin(a1);
 
-        // 轮毂与轴圆柱片段
-        const sB0 = toView(rShaft2 * Math.cos(a0), rShaft2 * Math.sin(a0), -shaft2Z);
-        const sB1 = toView(rShaft2 * Math.cos(a1), rShaft2 * Math.sin(a1), -shaft2Z);
-        const sF0 = toView(rShaft2 * Math.cos(a0), rShaft2 * Math.sin(a0), sectionMidplane ? 0 : shaft2Z);
-        const sF1 = toView(rShaft2 * Math.cos(a1), rShaft2 * Math.sin(a1), sectionMidplane ? 0 : shaft2Z);
+        // 实心中心轴圆柱 + 前后实心端盖
+        const sB0 = toView(rShaft2 * c0, rShaft2 * s0, -shaft2Z);
+        const sB1 = toView(rShaft2 * c1, rShaft2 * s1, -shaft2Z);
+        const sF0 = toView(rShaft2 * c0, rShaft2 * s0, zShaftFront);
+        const sF1 = toView(rShaft2 * c1, rShaft2 * s1, zShaftFront);
         pushDoubleSidedQuad([sB0, sF0, sF1, sB1], shaftRgb, 0.36);
+        pushDoubleSidedQuad([wheelShaftCenterF, sF0, sF1, wheelShaftCenterF], shaftRgb, 0.28);
+        pushDoubleSidedQuad([wheelShaftCenterB, sB1, sB0, wheelShaftCenterB], shaftRgb, 0.28);
 
-        // 前后辐板扇区
-        const zBack = -geom.wheelHalfB * 0.72;
-        const zFront = sectionMidplane ? 0 : geom.wheelHalfB * 0.72;
-        const w0F = toView(rShaft2 * Math.cos(a0), rShaft2 * Math.sin(a0), zFront);
-        const w1F = toView(rWeb2 * Math.cos(a0), rWeb2 * Math.sin(a0), zFront);
-        const w2F = toView(rWeb2 * Math.cos(a1), rWeb2 * Math.sin(a1), zFront);
-        const w3F = toView(rShaft2 * Math.cos(a1), rShaft2 * Math.sin(a1), zFront);
+        // 实心轮毂凸台（rShaft2 -> rHub2，含外圆柱壁 + 前后环形端面）
+        const hB0 = toView(rHub2 * c0, rHub2 * s0, zHubBack);
+        const hB1 = toView(rHub2 * c1, rHub2 * s1, zHubBack);
+        const hF0 = toView(rHub2 * c0, rHub2 * s0, zHubFront);
+        const hF1 = toView(rHub2 * c1, rHub2 * s1, zHubFront);
+        const hInF0 = toView(rShaft2 * c0, rShaft2 * s0, zHubFront);
+        const hInF1 = toView(rShaft2 * c1, rShaft2 * s1, zHubFront);
+        const hInB0 = toView(rShaft2 * c0, rShaft2 * s0, zHubBack);
+        const hInB1 = toView(rShaft2 * c1, rShaft2 * s1, zHubBack);
+        pushDoubleSidedQuad([hB0, hF0, hF1, hB1], wheelRimRgb, 0.3);
+        pushDoubleSidedQuad([hInF0, hF0, hF1, hInF1], wheelRimRgb, 0.26);
+        pushDoubleSidedQuad([hInB0, hInB1, hB1, hB0], wheelRimRgb, 0.26);
+
+        // 前后辐板扇区（rHub2 -> rWeb2）
+        const w0F = toView(rHub2 * c0, rHub2 * s0, zWebFront);
+        const w1F = toView(rWeb2 * c0, rWeb2 * s0, zWebFront);
+        const w2F = toView(rWeb2 * c1, rWeb2 * s1, zWebFront);
+        const w3F = toView(rHub2 * c1, rHub2 * s1, zWebFront);
         pushDoubleSidedQuad([w0F, w1F, w2F, w3F], wheelRimRgb, 0.22);
 
-        const w0B = toView(rShaft2 * Math.cos(a0), rShaft2 * Math.sin(a0), zBack);
-        const w1B = toView(rWeb2 * Math.cos(a0), rWeb2 * Math.sin(a0), zBack);
-        const w2B = toView(rWeb2 * Math.cos(a1), rWeb2 * Math.sin(a1), zBack);
-        const w3B = toView(rShaft2 * Math.cos(a1), rShaft2 * Math.sin(a1), zBack);
+        const w0B = toView(rHub2 * c0, rHub2 * s0, zWebBack);
+        const w1B = toView(rWeb2 * c0, rWeb2 * s0, zWebBack);
+        const w2B = toView(rWeb2 * c1, rWeb2 * s1, zWebBack);
+        const w3B = toView(rHub2 * c1, rHub2 * s1, zWebBack);
         pushDoubleSidedQuad([w0B, w3B, w2B, w1B], wheelRimRgb, 0.22);
+
+        // 轮缘内台阶圆柱壁 + 前后轮缘封闭端面（rWeb2 -> rfRim，彻底封死辐板与齿根间的空隙）
+        const rimInF0 = toView(rWeb2 * c0, rWeb2 * s0, zMaxVisible);
+        const rimInF1 = toView(rWeb2 * c1, rWeb2 * s1, zMaxVisible);
+        const rimOutF0 = toView(rfRimFront * c0, rfRimFront * s0, zMaxVisible);
+        const rimOutF1 = toView(rfRimFront * c1, rfRimFront * s1, zMaxVisible);
+        pushDoubleSidedQuad([w1F, rimInF0, rimInF1, w2F], wheelRimRgb, 0.28);
+        pushDoubleSidedQuad([rimInF0, rimOutF0, rimOutF1, rimInF1], sectionMidplane ? [242, 188, 92] : wheelRimRgb, 0.3);
+
+        const rimInB0 = toView(rWeb2 * c0, rWeb2 * s0, -geom.wheelHalfB);
+        const rimInB1 = toView(rWeb2 * c1, rWeb2 * s1, -geom.wheelHalfB);
+        const rimOutB0 = toView(rfRimBack * c0, rfRimBack * s0, -geom.wheelHalfB);
+        const rimOutB1 = toView(rfRimBack * c1, rfRimBack * s1, -geom.wheelHalfB);
+        pushDoubleSidedQuad([rimInB0, w1B, w2B, rimInB1], wheelRimRgb, 0.28);
+        pushDoubleSidedQuad([rimInB0, rimInB1, rimOutB1, rimOutB0], wheelRimRgb, 0.26);
       }
 
       // 蜗轮逐齿 3D 凹弧喉部齿体（齿槽在 k*step2，齿中心在 (k+0.5)*step2，严格匹配蜗杆底部牙峰在 x=0！）
@@ -534,12 +576,46 @@ export default function App() {
         }
       }
 
-      // 蜗杆两端伸出光轴
+      // 蜗杆核心实心端盖（左 x = -wormHalfL，右 x = +wormHalfL）+ 剖视中平面实心切面
+      const wormCapL = toView(-geom.wormHalfL, wormY, 0);
+      const wormCapR = toView(geom.wormHalfL, wormY, 0);
+      for (let iu = 0; iu < coreSegsU; iu += 1) {
+        const u0 = (iu / coreSegsU) * Math.PI * 2;
+        const u1 = ((iu + 1) / coreSegsU) * Math.PI * 2;
+        const zMid = geom.rf1 * Math.cos((u0 + u1) * 0.5);
+        if (sectionMidplane && zMid > 0.5) continue;
+        const l0 = toView(-geom.wormHalfL, wormY + geom.rf1 * Math.sin(u0), geom.rf1 * Math.cos(u0));
+        const l1 = toView(-geom.wormHalfL, wormY + geom.rf1 * Math.sin(u1), geom.rf1 * Math.cos(u1));
+        const r0 = toView(geom.wormHalfL, wormY + geom.rf1 * Math.sin(u0), geom.rf1 * Math.cos(u0));
+        const r1 = toView(geom.wormHalfL, wormY + geom.rf1 * Math.sin(u1), geom.rf1 * Math.cos(u1));
+        pushDoubleSidedQuad([wormCapL, l0, l1, wormCapL], wormCoreRgb, 0.26);
+        pushDoubleSidedQuad([wormCapR, r1, r0, wormCapR], wormCoreRgb, 0.26);
+      }
+      if (sectionMidplane) {
+        const cutRgb: [number, number, number] = isDark ? [136, 178, 224] : [108, 146, 190];
+        for (let ix = 0; ix < coreSegsX; ix += 1) {
+          const xA = -geom.wormHalfL + ix * dxCore;
+          const xB = xA + dxCore;
+          pushDoubleSidedQuad(
+            [
+              toView(xA, wormY - geom.rf1, 0),
+              toView(xB, wormY - geom.rf1, 0),
+              toView(xB, wormY + geom.rf1, 0),
+              toView(xA, wormY + geom.rf1, 0),
+            ],
+            cutRgb,
+            0.22,
+          );
+        }
+      }
+
+      // 蜗杆两端伸出实心光轴（含左右端盖）
       const shaftExt = 24;
       const rWormShaft = geom.rf1 * 0.58;
       for (const side of [-1, 1]) {
         const x0 = side * geom.wormHalfL;
         const x1 = side * (geom.wormHalfL + shaftExt);
+        const capC = toView(x1, wormY, 0);
         for (let iu = 0; iu < 12; iu += 1) {
           const u0 = theta1 + (iu / 12) * Math.PI * 2;
           const u1 = theta1 + ((iu + 1) / 12) * Math.PI * 2;
@@ -548,27 +624,30 @@ export default function App() {
           const q2 = toView(x1, wormY + rWormShaft * Math.sin(u1), rWormShaft * Math.cos(u1));
           const q3 = toView(x0, wormY + rWormShaft * Math.sin(u1), rWormShaft * Math.cos(u1));
           pushDoubleSidedQuad([q0, q1, q2, q3], shaftRgb, 0.36);
+          pushDoubleSidedQuad([capC, q1, q2, capC], shaftRgb, 0.28);
         }
       }
 
-      // 蜗杆立体梯形螺旋牙（z1 条螺旋线，每圈 28 个微面片，牙峰在 u = PI/2 时严格对齐 x = -handSign*(pz/2π)*theta1 + k*px）
+      // 蜗杆立体梯形螺旋牙（相位对 2π 取模，无限运转永不消失！牙峰在 u = PI/2 时严格对齐蜗轮齿槽）
       const stepsPerTurn = 28;
       const du = (Math.PI * 2) / stepsPerTurn;
-      const turnsEachSide = Math.ceil(geom.wormHalfL / geom.pz) + 1;
+      const turnsEachSide = Math.ceil(geom.wormHalfL / geom.pz) + 2;
+      const twoPi = Math.PI * 2;
+      const theta1Phase = ((theta1 % twoPi) + twoPi) % twoPi;
 
       for (let h = 0; h < z1; h += 1) {
         const startShiftX = h * geom.px;
-        const uStart = Math.PI / 2 - turnsEachSide * Math.PI * 2;
-        const uEnd = Math.PI / 2 + turnsEachSide * Math.PI * 2;
+        const uStart = Math.PI / 2 - turnsEachSide * twoPi;
+        const uEnd = Math.PI / 2 + turnsEachSide * twoPi;
         const totalSteps = Math.round((uEnd - uStart) / du);
 
         for (let st = 0; st < totalSteps; st += 1) {
           const uA = uStart + st * du;
           const uB = uA + du;
 
-          // 严格相位方程：u = PI/2, theta1 = 0 时，xCenter = startShiftX（h=0 时正好在 x = 0，落入蜗轮顶部齿槽！）
-          const xCA = handSign * (geom.pz / (Math.PI * 2)) * (uA - Math.PI / 2 - theta1) + startShiftX;
-          const xCB = handSign * (geom.pz / (Math.PI * 2)) * (uB - Math.PI / 2 - theta1) + startShiftX;
+          // 严格周期相位方程：theta1 每转 2π 螺旋牙精确推进一个导程 pz，永不移出蜗杆本体！
+          const xCA = handSign * (geom.pz / twoPi) * (uA - Math.PI / 2 - theta1Phase) + startShiftX;
+          const xCB = handSign * (geom.pz / twoPi) * (uB - Math.PI / 2 - theta1Phase) + startShiftX;
           const xMid = (xCA + xCB) * 0.5;
           if (xMid < -geom.wormHalfL + 2 || xMid > geom.wormHalfL - 2) continue;
 
@@ -863,6 +942,22 @@ export default function App() {
               value={phiVDeg}
               style={rangeStyle}
               onChange={(e: ChangeEvent<HTMLInputElement>) => setPhiVDeg(Number(e.target.value))}
+            />
+          </div>
+
+          <div style={sliderRowStyle}>
+            <div style={sliderHeaderStyle}>
+              <span>蜗杆输入转速 n₁</span>
+              <span style={valueMonoStyle}>{rpm1} rpm</span>
+            </div>
+            <input
+              type="range"
+              min={15}
+              max={150}
+              step={5}
+              value={rpm1}
+              style={rangeStyle}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setRpm1(Number(e.target.value))}
             />
           </div>
         </Grid>

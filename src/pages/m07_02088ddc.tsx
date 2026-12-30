@@ -391,6 +391,15 @@ function buildChamferedExtrusionFaces(
       specular,
     });
   }
+  // 底面封闭（从下方/侧后方观察时不再漏空）
+  faces.push({
+    pts: [...outerContour].reverse().map((p) => ({ x: p.x, y: p.y, z: z0 })),
+    normal: { x: 0, y: 0, z: -1 },
+    baseColor,
+    strokeColor,
+    specular: specular * 0.85,
+  });
+
   return faces;
 }
 

@@ -242,8 +242,8 @@ export default function App() {
 
       if (playing) {
         const omega0 = (kinematics.n0 * Math.PI * 2) / 60;
-        theta0Ref.current = (theta0Ref.current + omega0 * dt) % (Math.PI * 200);
-        deltaThetaRef.current = (deltaThetaRef.current + omega0 * diffBias * dt) % (Math.PI * 200);
+        theta0Ref.current += omega0 * dt;
+        deltaThetaRef.current += omega0 * diffBias * dt;
       }
 
       const rect = canvas.getBoundingClientRect();
@@ -403,11 +403,13 @@ export default function App() {
                 ? cageToView(0, backDist, 0)
                 : cageToView(0, -backDist, 0);
 
+        const inCenter = mapPt(rInner, 0, 0);
         for (let i = 0; i < segs; i += 1) {
           const next = (i + 1) % segs;
           pushDoubleSidedQuad([inRing[i], outRing[i], outRing[next], inRing[next]], rgb, 0.24);
           pushDoubleSidedQuad([outRing[i], backRing[i], backRing[next], outRing[next]], rgb, 0.28);
           pushDoubleSidedQuad([backC, backRing[next], backRing[i], backC], rgb, 0.2);
+          pushDoubleSidedQuad([inCenter, inRing[i], inRing[next], inCenter], rgb, 0.22);
         }
 
         // 14 颗立体渐缩锥齿
@@ -453,9 +455,13 @@ export default function App() {
         pTop.push(cageToView(pinR * Math.cos(a), pinLen, pinR * Math.sin(a)));
         pBot.push(cageToView(pinR * Math.cos(a), -pinLen, pinR * Math.sin(a)));
       }
+      const pTopC = cageToView(0, pinLen, 0);
+      const pBotC = cageToView(0, -pinLen, 0);
       for (let i = 0; i < pinSegs; i += 1) {
         const next = (i + 1) % pinSegs;
         pushDoubleSidedQuad([pBot[i], pBot[next], pTop[next], pTop[i]], shaftRgb, 0.38);
+        pushDoubleSidedQuad([pTopC, pTop[i], pTop[next], pTopC], shaftRgb, 0.28);
+        pushDoubleSidedQuad([pBotC, pBot[next], pBot[i], pBotC], shaftRgb, 0.28);
       }
 
       // ---------- 3. 左右半轴与轮端法兰盘（分别按 thetaL / thetaR 独立旋转，直观看出左右轮转速差！） ----------
@@ -476,24 +482,29 @@ export default function App() {
           r0.push(toView(xStart, sR * Math.cos(a), sR * Math.sin(a)));
           r1.push(toView(xEnd, sR * Math.cos(a), sR * Math.sin(a)));
         }
+        const r0C = toView(xStart, 0, 0);
         for (let i = 0; i < segs; i += 1) {
           const next = (i + 1) % segs;
           pushDoubleSidedQuad([r0[i], r1[i], r1[next], r0[next]], shaftRgb, 0.36);
+          pushDoubleSidedQuad([r0C, r0[next], r0[i], r0C], shaftRgb, 0.26);
         }
 
-        // 轮端法兰盘（带 4 颗偏心螺栓孔参照点，一眼看清左右轮谁快谁慢！）
+        // 轮端法兰盘（全封闭实心盘：外缘 + 外端面 + 内端面 + 转速参照亮条）
         const f0: Vec3[] = [];
         const f1: Vec3[] = [];
+        const f0In: Vec3[] = [];
         for (let i = 0; i < segs; i += 1) {
           const a = rot + (i / segs) * Math.PI * 2;
           f0.push(toView(xFlange0, fR * Math.cos(a), fR * Math.sin(a)));
           f1.push(toView(xFlange1, fR * Math.cos(a), fR * Math.sin(a)));
+          f0In.push(toView(xFlange0, sR * Math.cos(a), sR * Math.sin(a)));
         }
         const fC = toView(xFlange1, 0, 0);
         for (let i = 0; i < segs; i += 1) {
           const next = (i + 1) % segs;
           pushDoubleSidedQuad([f0[i], f1[i], f1[next], f0[next]], flangeColor, 0.38);
           pushDoubleSidedQuad([fC, f1[i], f1[next], fC], flangeColor, 0.28);
+          pushDoubleSidedQuad([f0In[i], f0[i], f0[next], f0In[next]], flangeColor, 0.24);
         }
         // 转速参照亮条（画在法兰盘端面）
         const m0 = toView(xFlange1 + sign * 0.3, 2 * Math.cos(rot), 2 * Math.sin(rot));
@@ -509,23 +520,33 @@ export default function App() {
       pushHalfShaft(false, thetaL, isDark ? [56, 189, 248] : [14, 132, 196]);
       pushHalfShaft(true, thetaR, isDark ? [251, 191, 36] : [214, 146, 30]);
 
-      // ---------- 4. 可半剖差速器壳体桥臂（固连行星轴与盆齿，半剖时仅画上下两条窄筋，内部完全通透） ----------
+      // ---------- 4. 可半剖差速器壳体实心桥臂（带真实壁厚的 3D 立体桥筋，告别纸片薄壳） ----------
       const cageR = 37;
+      const cageRIn = 33.5;
       const cageArcAngles = cutawayCage ? [0, Math.PI] : [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
       for (const baseA of cageArcAngles) {
-        const halfArc = cutawayCage ? 0.22 : 0.38;
+        const halfArc = cutawayCage ? 0.22 : 0.36;
         const a0 = baseA - halfArc;
         const a1 = baseA + halfArc;
-        const qOuter = [
-          cageToView(-32, cageR * Math.cos(a0), cageR * Math.sin(a0)),
-          cageToView(32, cageR * Math.cos(a0), cageR * Math.sin(a0)),
-          cageToView(32, cageR * Math.cos(a1), cageR * Math.sin(a1)),
-          cageToView(-32, cageR * Math.cos(a1), cageR * Math.sin(a1)),
-        ];
-        pushDoubleSidedQuad(qOuter, cageRgb, 0.26, palette.stroke);
+        const oL0 = cageToView(-32, cageR * Math.cos(a0), cageR * Math.sin(a0));
+        const oR0 = cageToView(32, cageR * Math.cos(a0), cageR * Math.sin(a0));
+        const oR1 = cageToView(32, cageR * Math.cos(a1), cageR * Math.sin(a1));
+        const oL1 = cageToView(-32, cageR * Math.cos(a1), cageR * Math.sin(a1));
+
+        const iL0 = cageToView(-32, cageRIn * Math.cos(a0), cageRIn * Math.sin(a0));
+        const iR0 = cageToView(32, cageRIn * Math.cos(a0), cageRIn * Math.sin(a0));
+        const iR1 = cageToView(32, cageRIn * Math.cos(a1), cageRIn * Math.sin(a1));
+        const iL1 = cageToView(-32, cageRIn * Math.cos(a1), cageRIn * Math.sin(a1));
+
+        pushDoubleSidedQuad([oL0, oR0, oR1, oL1], cageRgb, 0.3, palette.stroke);
+        pushDoubleSidedQuad([iL0, iL1, iR1, iR0], cageRgb, 0.22);
+        pushDoubleSidedQuad([iL0, iR0, oR0, oL0], cageRgb, 0.34);
+        pushDoubleSidedQuad([iL1, oL1, oR1, iR1], cageRgb, 0.34);
+        pushDoubleSidedQuad([iL0, oL0, oL1, iL1], cageRgb, 0.28);
+        pushDoubleSidedQuad([iR0, iR1, oR1, oR0], cageRgb, 0.28);
       }
 
-      // ---------- 5. 从动大盆齿（固连在差速器壳体左侧 x = -36 ~ -44）+ 输入主动小锥齿轮（沿 +Z 啮合） ----------
+      // ---------- 5. 从动大盆齿（全封闭实心环体 + 立体渐缩齿块）+ 实心输入主动小锥齿轮 ----------
       const ringX0 = -44;
       const ringX1 = -34;
       const ringRIn = 36;
@@ -538,45 +559,88 @@ export default function App() {
         const a1 = a0 + rStep * 0.55;
         const a2 = a0 + rStep;
 
-        // 盆齿环体
+        // 全封闭盆齿实心环体（后端面、前端面、外圆柱壁、内孔圆柱壁）
         const rIn0 = toView(ringX0, ringRIn * Math.cos(a0), ringRIn * Math.sin(a0));
         const rIn1 = toView(ringX0, ringRIn * Math.cos(a2), ringRIn * Math.sin(a2));
+        const rIn0F = toView(ringX1, ringRIn * Math.cos(a0), ringRIn * Math.sin(a0));
+        const rIn1F = toView(ringX1, ringRIn * Math.cos(a2), ringRIn * Math.sin(a2));
         const rOut0 = toView(ringX0, ringROut * Math.cos(a0), ringROut * Math.sin(a0));
         const rOut1 = toView(ringX0, ringROut * Math.cos(a2), ringROut * Math.sin(a2));
         const rOut0F = toView(ringX1, ringROut * Math.cos(a0), ringROut * Math.sin(a0));
         const rOut1F = toView(ringX1, ringROut * Math.cos(a2), ringROut * Math.sin(a2));
         pushDoubleSidedQuad([rIn0, rOut0, rOut1, rIn1], ringRgb, 0.24);
+        pushDoubleSidedQuad([rIn0F, rIn1F, rOut1F, rOut0F], ringRgb, 0.24);
         pushDoubleSidedQuad([rOut0, rOut0F, rOut1F, rOut1], ringRgb, 0.3);
+        pushDoubleSidedQuad([rIn0, rIn1, rIn1F, rIn0F], ringRgb, 0.22);
 
-        // 朝向 -X/+Z 啮合侧的盆齿直齿块
-        const tB0 = toView(ringX0, (ringROut - 2) * Math.cos(a0), (ringROut - 2) * Math.sin(a0));
-        const tB1 = toView(ringX0, (ringROut - 2) * Math.cos(a1), (ringROut - 2) * Math.sin(a1));
-        const tT0 = toView(ringX0 - 6.5, (ringROut - 5) * Math.cos(a0 + 0.03), (ringROut - 5) * Math.sin(a0 + 0.03));
-        const tT1 = toView(ringX0 - 6.5, (ringROut - 5) * Math.cos(a1 - 0.03), (ringROut - 5) * Math.sin(a1 - 0.03));
-        pushDoubleSidedQuad([tB0, tB1, tT1, tT0], sideGearRgb, 0.38, palette.stroke);
+        // 实心 3D 盆齿齿块（顶面 + 两侧面 + 内外端面）
+        const rToothIn = ringRIn + 3;
+        const rToothOut = ringROut - 1.5;
+        const bI0 = toView(ringX0, rToothIn * Math.cos(a0), rToothIn * Math.sin(a0));
+        const bI1 = toView(ringX0, rToothIn * Math.cos(a1), rToothIn * Math.sin(a1));
+        const bO0 = toView(ringX0, rToothOut * Math.cos(a0), rToothOut * Math.sin(a0));
+        const bO1 = toView(ringX0, rToothOut * Math.cos(a1), rToothOut * Math.sin(a1));
+        const tI0 = toView(ringX0 - 4.5, (rToothIn + 1) * Math.cos(a0 + 0.04), (rToothIn + 1) * Math.sin(a0 + 0.04));
+        const tI1 = toView(ringX0 - 4.5, (rToothIn + 1) * Math.cos(a1 - 0.04), (rToothIn + 1) * Math.sin(a1 - 0.04));
+        const tO0 = toView(ringX0 - 6.2, (rToothOut - 2) * Math.cos(a0 + 0.04), (rToothOut - 2) * Math.sin(a0 + 0.04));
+        const tO1 = toView(ringX0 - 6.2, (rToothOut - 2) * Math.cos(a1 - 0.04), (rToothOut - 2) * Math.sin(a1 - 0.04));
+        pushDoubleSidedQuad([tI0, tO0, tO1, tI1], sideGearRgb, 0.42, palette.stroke);
+        pushDoubleSidedQuad([bI0, bO0, tO0, tI0], sideGearRgb, 0.34);
+        pushDoubleSidedQuad([bI1, tI1, tO1, bO1], sideGearRgb, 0.34);
+        pushDoubleSidedQuad([bO0, bO1, tO1, tO0], sideGearRgb, 0.3, palette.stroke);
+        pushDoubleSidedQuad([bI0, tI0, tI1, bI1], sideGearRgb, 0.26);
       }
 
-      // 输入主动小锥齿轮（位于 x = -54, z = 48 ~ 84，与盆齿前缘 90° 啮合，不与半轴干涉）
+      // 实心输入主动小锥齿轮（全封闭圆台基体 + 10 颗实心 3D 锥齿）
       const pinX = -53;
       const pinZ0 = 46;
       const pinZ1 = 58;
       const pinShaftZ = 92;
       const zPin = 10;
       const pStep = (Math.PI * 2) / zPin;
+      const pinCoreFront = 7.2;
+      const pinCoreBack = 11.4;
+      const pinTipFront = 10.2;
+      const pinTipBack = 15.2;
+      const pinFrontC = toView(pinX, 0, pinZ0);
+      const pinBackC = toView(pinX, 0, pinZ1);
 
       for (let k = 0; k < zPin; k += 1) {
         const a0 = thetaPinion + k * pStep;
-        const a1 = a0 + pStep * 0.5;
-        const rFront = 9.5;
-        const rBack = 14.5;
-        const p0 = toView(pinX + rFront * Math.cos(a0), rFront * Math.sin(a0), pinZ0);
-        const p1 = toView(pinX + rFront * Math.cos(a1), rFront * Math.sin(a1), pinZ0);
-        const p2 = toView(pinX + rBack * Math.cos(a1), rBack * Math.sin(a1), pinZ1);
-        const p3 = toView(pinX + rBack * Math.cos(a0), rBack * Math.sin(a0), pinZ1);
-        pushDoubleSidedQuad([p0, p1, p2, p3], pinionRgb, 0.42, palette.stroke);
+        const a2 = a0 + pStep;
+        const aL = a0 + pStep * 0.14;
+        const aTL = a0 + pStep * 0.26;
+        const aTR = a0 + pStep * 0.56;
+        const aR = a0 + pStep * 0.68;
+
+        // 实心圆台锥体（侧面 + 前后端盖）
+        const cf0 = toView(pinX + pinCoreFront * Math.cos(a0), pinCoreFront * Math.sin(a0), pinZ0);
+        const cf1 = toView(pinX + pinCoreFront * Math.cos(a2), pinCoreFront * Math.sin(a2), pinZ0);
+        const cb0 = toView(pinX + pinCoreBack * Math.cos(a0), pinCoreBack * Math.sin(a0), pinZ1);
+        const cb1 = toView(pinX + pinCoreBack * Math.cos(a2), pinCoreBack * Math.sin(a2), pinZ1);
+        pushDoubleSidedQuad([cf0, cb0, cb1, cf1], pinionRgb, 0.28);
+        pushDoubleSidedQuad([pinFrontC, cf0, cf1, pinFrontC], pinionRgb, 0.26);
+        pushDoubleSidedQuad([pinBackC, cb1, cb0, pinBackC], pinionRgb, 0.24);
+
+        // 实心 3D 锥齿（顶面 + 左右齿侧 + 前后端面）
+        const fRL = toView(pinX + pinCoreFront * Math.cos(aL), pinCoreFront * Math.sin(aL), pinZ0);
+        const fTL = toView(pinX + pinTipFront * Math.cos(aTL), pinTipFront * Math.sin(aTL), pinZ0);
+        const fTR = toView(pinX + pinTipFront * Math.cos(aTR), pinTipFront * Math.sin(aTR), pinZ0);
+        const fRR = toView(pinX + pinCoreFront * Math.cos(aR), pinCoreFront * Math.sin(aR), pinZ0);
+
+        const bRL = toView(pinX + pinCoreBack * Math.cos(aL), pinCoreBack * Math.sin(aL), pinZ1);
+        const bTL = toView(pinX + pinTipBack * Math.cos(aTL), pinTipBack * Math.sin(aTL), pinZ1);
+        const bTR = toView(pinX + pinTipBack * Math.cos(aTR), pinTipBack * Math.sin(aTR), pinZ1);
+        const bRR = toView(pinX + pinCoreBack * Math.cos(aR), pinCoreBack * Math.sin(aR), pinZ1);
+
+        pushDoubleSidedQuad([fTL, bTL, bTR, fTR], pinionRgb, 0.44, palette.stroke);
+        pushDoubleSidedQuad([fRL, bRL, bTL, fTL], pinionRgb, 0.34);
+        pushDoubleSidedQuad([fTR, bTR, bRR, fRR], pinionRgb, 0.34);
+        pushDoubleSidedQuad([fRL, fTL, fTR, fRR], pinionRgb, 0.28, palette.stroke);
+        pushDoubleSidedQuad([bRL, bRR, bTR, bTL], pinionRgb, 0.28, palette.stroke);
       }
 
-      // 输入传动轴
+      // 实心输入传动轴（含外端封闭盖）
       const inSegs = 12;
       const in0: Vec3[] = [];
       const in1: Vec3[] = [];
@@ -585,9 +649,11 @@ export default function App() {
         in0.push(toView(pinX + 6 * Math.cos(a), 6 * Math.sin(a), pinZ1));
         in1.push(toView(pinX + 6 * Math.cos(a), 6 * Math.sin(a), pinShaftZ));
       }
+      const inEndC = toView(pinX, 0, pinShaftZ);
       for (let i = 0; i < inSegs; i += 1) {
         const next = (i + 1) % inSegs;
         pushDoubleSidedQuad([in0[i], in1[i], in1[next], in0[next]], pinionRgb, 0.36);
+        pushDoubleSidedQuad([inEndC, in1[i], in1[next], inEndC], pinionRgb, 0.28);
       }
 
       // 画家算法由远到近绘制所有 3D 面片

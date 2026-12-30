@@ -23,8 +23,8 @@ import {
 } from "grok/canvas";
 
 // ============================================================================
-// 滚珠丝杠副 (Ball Screw Assembly) 3D 交互实验台
-// 严格同心/径向/轴向分层防穿模 + 阻尼平滑 3D 轨道旋转 + 钢球外循环动画
+// 滚珠丝杠副 (Ball Screw Assembly) 3D 实体化交互实验台 (v2 实体封闭建模 + UI 升级)
+// 全封闭 3D 螺旋牙侧壁 + 实心圆柱回珠管与压板 + 零漏面透视渲染 + 精致 CAD 工具栏
 // ============================================================================
 
 type ViewPreset = "iso" | "front" | "end" | "top";
@@ -39,12 +39,10 @@ interface Projected {
   sx: number;
   sy: number;
   depth: number;
-  wx: number;
-  wy: number;
-  wz: number;
 }
 
 interface Face3D {
+  kind: "face";
   pts: { sx: number; sy: number }[];
   depth: number;
   fill: string;
@@ -62,7 +60,7 @@ interface Ball3D {
   inTube: boolean;
 }
 
-type DrawItem = ({ kind: "face" } & Face3D) | Ball3D;
+type DrawItem = Face3D | Ball3D;
 
 interface CamState {
   yaw: number;
@@ -75,11 +73,11 @@ interface CamState {
   velPitch: number;
 }
 
-const PRESET_VIEWS: Record<ViewPreset, { yaw: number; pitch: number; zoom: number; label: string }> = {
-  iso: { yaw: -0.52, pitch: 0.34, zoom: 1.0, label: "3D 轴测" },
-  front: { yaw: 0.0, pitch: 0.06, zoom: 1.08, label: "正视剖面" },
-  end: { yaw: -1.48, pitch: 0.14, zoom: 1.18, label: "端面视角" },
-  top: { yaw: -0.05, pitch: 1.25, zoom: 1.0, label: "俯视视角" },
+const PRESET_VIEWS: Record<ViewPreset, { yaw: number; pitch: number; zoom: number }> = {
+  iso: { yaw: -0.52, pitch: 0.34, zoom: 1.0 },
+  front: { yaw: 0.0, pitch: 0.06, zoom: 1.08 },
+  end: { yaw: -1.48, pitch: 0.14, zoom: 1.18 },
+  top: { yaw: -0.05, pitch: 1.25, zoom: 1.0 },
 };
 
 const DIAMETER_OPTIONS = [
@@ -109,29 +107,27 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.45): string {
-  // Key light from top-front-right, rim light from bottom-left
-  const lx = 0.48;
+function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
+  const lx = 0.46;
   const ly = 0.72;
-  const lz = 0.50;
+  const lz = 0.52;
   const len = Math.hypot(nx, ny, nz) || 1;
   const ux = nx / len;
   const uy = ny / len;
   const uz = nz / len;
 
   const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.5 + uy * 0.3 - uz * 0.8)) * 0.22;
+  const rim = Math.max(0, -(ux * 0.5 + uy * 0.3 - uz * 0.8)) * 0.24;
 
-  // Blinn-Phong specular toward camera (0, 0, 1)
   const hx = lx;
   const hy = ly;
   const hz = lz + 1;
   const hlen = Math.hypot(hx, hy, hz);
   const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 20) * specStrength * 255;
+  const spec = Math.pow(ndh, 22) * specStrength * 255;
 
-  const ambient = 0.30;
-  const diff = ambient + ndl * 0.68 + rim;
+  const ambient = 0.32;
+  const diff = ambient + ndl * 0.66 + rim;
 
   const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
   const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
@@ -142,7 +138,6 @@ function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, n
 export default function App() {
   const theme = useGrokTheme();
 
-  // Engineering parameters
   const [diameterStr, setDiameterStr] = useState<string>("25");
   const [leadStr, setLeadStr] = useState<string>("10");
   const [turnsStr, setTurnsStr] = useState<string>("3");
@@ -150,7 +145,6 @@ export default function App() {
   const [axialLoadN, setAxialLoadN] = useState<number>(2500);
   const [frictionMu, setFrictionMu] = useState<number>(0.005);
 
-  // Interactive display controls
   const [playing, setPlaying] = useState<boolean>(true);
   const [cutaway, setCutaway] = useState<boolean>(true);
   const [showLabels, setShowLabels] = useState<boolean>(true);
@@ -162,7 +156,6 @@ export default function App() {
   const lead = Number(leadStr);
   const turns = Number(turnsStr);
 
-  // Derived kinematics & efficiency metrics
   const metricsData = useMemo(() => {
     const lambdaRad = Math.atan(lead / (Math.PI * d0));
     const lambdaDeg = (lambdaRad * 180) / Math.PI;
@@ -170,12 +163,10 @@ export default function App() {
     const phiDeg = (phiRad * 180) / Math.PI;
     const efficiency = (Math.tan(lambdaRad) / Math.tan(lambdaRad + phiRad)) * 100;
     const linearSpeedMmS = (Math.abs(rpm) * lead) / 60;
-    // T = Fa * Ph / (2 * pi * eta) in N*m (Ph in meters = lead / 1000)
     const torqueNm = (axialLoadN * (lead / 1000)) / (2 * Math.PI * (efficiency / 100));
     const powerW = (torqueNm * Math.abs(rpm) * 2 * Math.PI) / 60;
     const selfLocking = lambdaDeg <= phiDeg;
 
-    // Compare against traditional ACME/Trapezoidal screw (mu = 0.10)
     const acmePhiRad = Math.atan(0.10);
     const acmeEff = (Math.tan(lambdaRad) / Math.tan(lambdaRad + acmePhiRad)) * 100;
     const acmeTorqueNm = (axialLoadN * (lead / 1000)) / (2 * Math.PI * (acmeEff / 100));
@@ -193,10 +184,8 @@ export default function App() {
     };
   }, [d0, lead, rpm, axialLoadN, frictionMu]);
 
-  // Efficiency vs Lead Angle curve data (Ball Screw vs Trapezoidal Screw)
   const efficiencyCurve = useMemo(() => {
     const angles = [1, 2, 3, 4, 6, 8, 10, 12, 15, 20, 25, 30];
-    const ballValues: number[] = [];
     const acmeValues: number[] = [];
     const phiBall = Math.atan(frictionMu);
     const phiAcme = Math.atan(0.10);
@@ -204,14 +193,12 @@ export default function App() {
       const rad = (deg * Math.PI) / 180;
       const etaBall = (Math.tan(rad) / Math.tan(rad + phiBall)) * 100;
       const etaAcme = (Math.tan(rad) / Math.tan(rad + phiAcme)) * 100;
-      ballValues.push(Number(etaBall.toFixed(1)));
       acmeValues.push(Number(etaAcme.toFixed(1)));
       return { label: `${deg}°`, value: Number(etaBall.toFixed(1)) };
     });
     return { points, acmeValues };
   }, [frictionMu]);
 
-  // 3D Canvas & animation refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const camRef = useRef<CamState>({
     yaw: PRESET_VIEWS.iso.yaw,
@@ -241,8 +228,8 @@ export default function App() {
   });
 
   const animRef = useRef<{
-    theta: number; // screw rotation radians
-    dir: number;   // auto-reverse direction for reciprocating stroke
+    theta: number;
+    dir: number;
     lastTime: number;
     uiTick: number;
   }>({
@@ -252,7 +239,6 @@ export default function App() {
     uiTick: 0,
   });
 
-  // Live parameters ref for requestAnimationFrame loop
   const paramsRef = useRef({
     d0,
     lead,
@@ -279,10 +265,8 @@ export default function App() {
     applyViewPreset("iso");
   }, [applyViewPreset]);
 
-  // Pointer handlers for CAD-like damped orbit + pinch zoom + double-tap reset
   const handlePointerDown = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
-    const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
     const d = dragRef.current;
     d.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -314,8 +298,7 @@ export default function App() {
       const pts = Array.from(d.pointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (d.lastPinchDist > 0) {
-        const scale = dist / d.lastPinchDist;
-        camRef.current.targetZoom = clamp(camRef.current.targetZoom * scale, 0.58, 2.2);
+        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.58, 2.2);
       }
       d.lastPinchDist = dist;
       return;
@@ -327,7 +310,6 @@ export default function App() {
     d.lastX = e.clientX;
     d.lastY = e.clientY;
 
-    // Natural CAD orbit: drag right rotates yaw right; drag down tilts view down (natural pitch)
     const sens = 0.0075;
     camRef.current.targetYaw += dx * sens;
     camRef.current.targetPitch = clamp(camRef.current.targetPitch + dy * sens, -1.25, 1.38);
@@ -338,12 +320,8 @@ export default function App() {
   const handlePointerUp = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
     const d = dragRef.current;
     d.pointers.delete(e.pointerId);
-    if (d.pointers.size === 0) {
-      d.active = false;
-    }
-    if (d.pointers.size < 2) {
-      d.lastPinchDist = 0;
-    }
+    if (d.pointers.size === 0) d.active = false;
+    if (d.pointers.size < 2) d.lastPinchDist = 0;
   }, []);
 
   const handleWheel = useCallback((e: { deltaY: number; preventDefault: () => void }) => {
@@ -352,7 +330,6 @@ export default function App() {
     camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.58, 2.2);
   }, []);
 
-  // Main 3D rendering loop
   useEffect(() => {
     let rafId = 0;
 
@@ -385,7 +362,6 @@ export default function App() {
       const p = paramsRef.current;
       const cam = camRef.current;
 
-      // Damped inertia & smooth camera interpolation
       if (!dragRef.current.active) {
         cam.targetYaw += cam.velYaw;
         cam.targetPitch = clamp(cam.targetPitch + cam.velPitch, -1.25, 1.38);
@@ -399,13 +375,10 @@ export default function App() {
       cam.pitch += (cam.targetPitch - cam.pitch) * smooth;
       cam.zoom += (cam.targetZoom - cam.zoom) * smooth;
 
-      // Advance screw rotation & reciprocating nut travel within safe stroke limits
-      // Visual world units: 1 unit = 1 mm, centered at x = 0, screw usable length = -145..+145
-      const maxStrokeHalf = 82; // mm each side from center
-      const leadScale = p.lead; // mm per rev
+      const maxStrokeHalf = 82;
+      const leadScale = p.lead;
       if (p.playing && p.rpm !== 0) {
-        const omega = (p.rpm * 2 * Math.PI) / 60; // rad/s
-        // Visual time-scaling so 120 rpm looks smooth and clear to inspect balls
+        const omega = (p.rpm * 2 * Math.PI) / 60;
         const visualSpeedFactor = 0.25;
         animRef.current.theta += omega * dt * visualSpeedFactor * animRef.current.dir;
         const curX = (animRef.current.theta / (2 * Math.PI)) * leadScale;
@@ -420,51 +393,39 @@ export default function App() {
 
       const nutX = clamp((animRef.current.theta / (2 * Math.PI)) * leadScale, -maxStrokeHalf, maxStrokeHalf);
 
-      // Update React position readout smoothly at ~10 Hz
       if (now - animRef.current.uiTick > 100) {
         animRef.current.uiTick = now;
         setNutPosMm(Number(nutX.toFixed(1)));
       }
 
-      // Setup drawing context
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // Studio workshop background gradient
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-      bgGrad.addColorStop(0, "#0b111c");
-      bgGrad.addColorStop(0.55, "#111a2b");
-      bgGrad.addColorStop(1, "#090e18");
+      // Studio workshop radial backdrop
+      const bgGrad = ctx.createRadialGradient(cssW * 0.5, cssH * 0.42, 30, cssW * 0.5, cssH * 0.5, Math.max(cssW, cssH) * 0.72);
+      bgGrad.addColorStop(0, "#142034");
+      bgGrad.addColorStop(0.6, "#0d1524");
+      bgGrad.addColorStop(1, "#070b14");
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      // Camera projection helper
       const cosY = Math.cos(cam.yaw);
       const sinY = Math.sin(cam.yaw);
       const cosP = Math.cos(cam.pitch);
       const sinP = Math.sin(cam.pitch);
-      const focal = Math.min(cssW, cssH) * 1.45 * cam.zoom;
+      const focal = Math.min(cssW, cssH) * 1.46 * cam.zoom;
       const camDist = 520;
       const cx = cssW * 0.5;
-      const cy = cssH * 0.52;
+      const cy = cssH * 0.53;
 
       const project = (x: number, y: number, z: number): Projected => {
-        // Rotate around Y (yaw)
         const x1 = x * cosY + z * sinY;
         const z1 = -x * sinY + z * cosY;
-        // Rotate around X (pitch)
         const y2 = y * cosP - z1 * sinP;
         const z2 = y * sinP + z1 * cosP;
         const depth = camDist - z2;
         const scale = focal / Math.max(80, depth);
-        return {
-          sx: cx + x1 * scale,
-          sy: cy - y2 * scale,
-          depth,
-          wx: x1,
-          wy: y2,
-          wz: z2,
-        };
+        return { sx: cx + x1 * scale, sy: cy - y2 * scale, depth };
       };
 
       const transformNormal = (nx: number, ny: number, nz: number): Vec3 => {
@@ -475,7 +436,7 @@ export default function App() {
         return { x: x1, y: y2, z: z2 };
       };
 
-      // Subtle floor reference grid at y = -58
+      // Subtle floor reference grid
       const baseTopY = -44;
       const floorY = -58;
       ctx.strokeStyle = "rgba(148, 178, 224, 0.11)";
@@ -499,7 +460,7 @@ export default function App() {
 
       const items: DrawItem[] = [];
 
-      // Helper to push an axis-aligned 3D box (strictly non-overlapping coordinates)
+      // Closed 6-face solid box (no premature perspective back-face dropping)
       const pushBox = (
         x0: number,
         x1: number,
@@ -508,30 +469,30 @@ export default function App() {
         z0: number,
         z1: number,
         rgb: [number, number, number],
-        spec = 0.25,
+        spec = 0.28,
         strokeCol?: string
       ) => {
         const verts = [
-          project(x0, y0, z0), // 0
-          project(x1, y0, z0), // 1
-          project(x1, y1, z0), // 2
-          project(x0, y1, z0), // 3
-          project(x0, y0, z1), // 4
-          project(x1, y0, z1), // 5
-          project(x1, y1, z1), // 6
-          project(x0, y1, z1), // 7
+          project(x0, y0, z0),
+          project(x1, y0, z0),
+          project(x1, y1, z0),
+          project(x0, y1, z0),
+          project(x0, y0, z1),
+          project(x1, y0, z1),
+          project(x1, y1, z1),
+          project(x0, y1, z1),
         ];
         const faces: { idx: [number, number, number, number]; n: [number, number, number] }[] = [
-          { idx: [4, 5, 6, 7], n: [0, 0, 1] },   // +Z
-          { idx: [1, 0, 3, 2], n: [0, 0, -1] },  // -Z
-          { idx: [3, 7, 6, 2], n: [0, 1, 0] },   // +Y
-          { idx: [0, 1, 5, 4], n: [0, -1, 0] },  // -Y
-          { idx: [5, 1, 2, 6], n: [1, 0, 0] },   // +X
-          { idx: [0, 4, 7, 3], n: [-1, 0, 0] },  // -X
+          { idx: [4, 5, 6, 7], n: [0, 0, 1] },
+          { idx: [1, 0, 3, 2], n: [0, 0, -1] },
+          { idx: [3, 7, 6, 2], n: [0, 1, 0] },
+          { idx: [0, 1, 5, 4], n: [0, -1, 0] },
+          { idx: [5, 1, 2, 6], n: [1, 0, 0] },
+          { idx: [0, 4, 7, 3], n: [-1, 0, 0] },
         ];
         for (const f of faces) {
           const tn = transformNormal(f.n[0], f.n[1], f.n[2]);
-          if (tn.z < -0.18) continue; // Back-face culling
+          if (tn.z < -0.45) continue;
           const pts = f.idx.map((i) => ({ sx: verts[i].sx, sy: verts[i].sy }));
           const depth = (verts[f.idx[0]].depth + verts[f.idx[1]].depth + verts[f.idx[2]].depth + verts[f.idx[3]].depth) * 0.25;
           items.push({
@@ -545,25 +506,21 @@ export default function App() {
         }
       };
 
-      // Helper to push a horizontal cylinder along X-axis (supports partial arc for cutaway!)
+      // Solid closed cylinder along X-axis
       const pushCylinderX = (
         x0: number,
         x1: number,
         r: number,
         segs: number,
         rgb: [number, number, number],
-        spec = 0.55,
-        angleStart = 0,
-        angleEnd = Math.PI * 2,
-        caps = true,
-        alpha = 1
+        spec = 0.6,
+        caps = true
       ) => {
-        const span = angleEnd - angleStart;
-        const step = span / segs;
+        const step = (Math.PI * 2) / segs;
         const ring0: Projected[] = [];
         const ring1: Projected[] = [];
         for (let i = 0; i <= segs; i++) {
-          const a = angleStart + i * step;
+          const a = i * step;
           const cy0 = Math.sin(a) * r;
           const cz0 = Math.cos(a) * r;
           ring0.push(project(x0, cy0, cz0));
@@ -571,9 +528,9 @@ export default function App() {
         }
 
         for (let i = 0; i < segs; i++) {
-          const am = angleStart + (i + 0.5) * step;
+          const am = (i + 0.5) * step;
           const tn = transformNormal(0, Math.sin(am), Math.cos(am));
-          if (alpha >= 0.99 && tn.z < -0.15) continue;
+          if (tn.z < -0.45) continue;
           const p0 = ring0[i];
           const p1 = ring1[i];
           const p2 = ring1[i + 1];
@@ -588,7 +545,6 @@ export default function App() {
             ],
             depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25,
             fill: shadeColor(rgb, tn.x, tn.y, tn.z, spec),
-            alpha,
           });
         }
 
@@ -597,32 +553,26 @@ export default function App() {
           const c1 = project(x1, 0, 0);
           const nLeft = transformNormal(-1, 0, 0);
           const nRight = transformNormal(1, 0, 0);
-          if (nLeft.z > -0.1) {
-            const pts = ring0.map((pt) => ({ sx: pt.sx, sy: pt.sy }));
-            if (span < Math.PI * 1.99) pts.push({ sx: c0.sx, sy: c0.sy });
+          if (nLeft.z > -0.35) {
             items.push({
               kind: "face",
-              pts,
+              pts: ring0.map((pt) => ({ sx: pt.sx, sy: pt.sy })),
               depth: c0.depth,
               fill: shadeColor(rgb, nLeft.x, nLeft.y, nLeft.z, spec * 0.7),
-              alpha,
             });
           }
-          if (nRight.z > -0.1) {
-            const pts = ring1.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy }));
-            if (span < Math.PI * 1.99) pts.push({ sx: c1.sx, sy: c1.sy });
+          if (nRight.z > -0.35) {
             items.push({
               kind: "face",
-              pts,
+              pts: ring1.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })),
               depth: c1.depth,
               fill: shadeColor(rgb, nRight.x, nRight.y, nRight.z, spec * 0.7),
-              alpha,
             });
           }
         }
       };
 
-      // Helper to push a hollow ring (flange or thick cutaway nut shell) along X-axis
+      // Solid closed thick hollow cylinder along X-axis (always draws inner wall + outer wall + both caps + cut planes!)
       const pushHollowCylinderX = (
         x0: number,
         x1: number,
@@ -631,10 +581,9 @@ export default function App() {
         segs: number,
         rgb: [number, number, number],
         cutRgb: [number, number, number],
-        spec = 0.5,
+        spec = 0.55,
         angleStart = 0,
-        angleEnd = Math.PI * 2,
-        alpha = 1
+        angleEnd = Math.PI * 2
       ) => {
         const span = angleEnd - angleStart;
         const step = span / segs;
@@ -661,9 +610,8 @@ export default function App() {
           const sa = Math.sin(am);
           const ca = Math.cos(am);
 
-          // Outer curved wall
           const tnOut = transformNormal(0, sa, ca);
-          if (alpha < 0.99 || tnOut.z >= -0.15) {
+          if (tnOut.z >= -0.45) {
             items.push({
               kind: "face",
               pts: [
@@ -674,13 +622,12 @@ export default function App() {
               ],
               depth: (out0[i].depth + out1[i].depth + out1[i + 1].depth + out0[i + 1].depth) * 0.25,
               fill: shadeColor(rgb, tnOut.x, tnOut.y, tnOut.z, spec),
-              alpha,
             });
           }
 
-          // Inner curved wall (visible when cutaway is open!)
+          // Always render inner bore wall so cylinder is NEVER hollow/see-through from any angle!
           const tnIn = transformNormal(0, -sa, -ca);
-          if (span < Math.PI * 1.99 && tnIn.z >= -0.15) {
+          if (tnIn.z >= -0.45) {
             items.push({
               kind: "face",
               pts: [
@@ -691,12 +638,10 @@ export default function App() {
               ],
               depth: (in0[i].depth + in0[i + 1].depth + in1[i + 1].depth + in1[i].depth) * 0.25,
               fill: shadeColor([rgb[0] * 0.72, rgb[1] * 0.75, rgb[2] * 0.82], tnIn.x, tnIn.y, tnIn.z, spec * 0.4),
-              alpha,
             });
           }
 
-          // Left annular end cap
-          if (nL.z > -0.1) {
+          if (nL.z > -0.35) {
             items.push({
               kind: "face",
               pts: [
@@ -706,13 +651,11 @@ export default function App() {
                 { sx: in0[i + 1].sx, sy: in0[i + 1].sy },
               ],
               depth: (in0[i].depth + out0[i].depth + out0[i + 1].depth + in0[i + 1].depth) * 0.25,
-              fill: shadeColor(rgb, nL.x, nL.y, nL.z, spec * 0.6),
-              alpha,
+              fill: shadeColor(rgb, nL.x, nL.y, nL.z, spec * 0.65),
             });
           }
 
-          // Right annular end cap
-          if (nR.z > -0.1) {
+          if (nR.z > -0.35) {
             items.push({
               kind: "face",
               pts: [
@@ -722,13 +665,11 @@ export default function App() {
                 { sx: out1[i].sx, sy: out1[i].sy },
               ],
               depth: (in1[i].depth + in1[i + 1].depth + out1[i + 1].depth + out1[i].depth) * 0.25,
-              fill: shadeColor(rgb, nR.x, nR.y, nR.z, spec * 0.6),
-              alpha,
+              fill: shadeColor(rgb, nR.x, nR.y, nR.z, spec * 0.65),
             });
           }
         }
 
-        // Section cut faces (warm anodized bronze/orange cut-plane highlight when cutaway active)
         if (span < Math.PI * 1.99) {
           const nStart = transformNormal(0, -Math.cos(angleStart), Math.sin(angleStart));
           items.push({
@@ -741,7 +682,7 @@ export default function App() {
             ],
             depth: (in0[0].depth + out0[0].depth + out1[0].depth + in1[0].depth) * 0.25,
             fill: shadeColor(cutRgb, nStart.x, nStart.y, nStart.z, 0.35),
-            stroke: "rgba(255,210,160,0.55)",
+            stroke: "rgba(255,215,165,0.6)",
             lineWidth: 0.9,
           });
 
@@ -756,40 +697,41 @@ export default function App() {
             ],
             depth: (in0[segs].depth + in1[segs].depth + out1[segs].depth + out0[segs].depth) * 0.25,
             fill: shadeColor(cutRgb, nEnd.x, nEnd.y, nEnd.z, 0.35),
-            stroke: "rgba(255,210,160,0.55)",
+            stroke: "rgba(255,215,165,0.6)",
             lineWidth: 0.9,
           });
         }
       };
 
       // ======================================================================
-      // STRICT LAYERED GEOMETRY (Zero interpenetration / 零穿模尺寸链)
+      // STRICT SOLID LAYERED GEOMETRY (ZERO HOLLOW / ZERO CLIPPING)
       // ======================================================================
-      // Visual radius scaling for clarity across d0 = 16..40 mm
-      const rPitch = 11 + (p.d0 - 16) * 0.32;       // Pitch circle radius (11..18.7)
-      const rBall = clamp(p.lead * 0.24, 2.2, 4.2); // Steel ball radius
-      const rScrewRoot = rPitch - rBall * 0.72;     // Screw core radius (strictly inside balls)
-      const rScrewCrest = rPitch - rBall * 0.12;    // Thread crest radius
-      const rNutInner = rPitch + rBall * 0.62;      // Nut inner bore (strictly outside balls)
-      const rNutOuter = rNutInner + 9.5;            // Nut outer barrel
-      const rFlange = rNutOuter + 11;               // Mounting flange outer radius
+      const rPitch = 11 + (p.d0 - 16) * 0.32;
+      const rBall = clamp(p.lead * 0.24, 2.2, 4.2);
+      const rScrewRoot = rPitch - rBall * 0.72;
+      const rScrewCrest = rPitch - rBall * 0.12;
+      const rNutInner = rPitch + rBall * 0.62;
+      const rNutOuter = rNutInner + 9.5;
+      const rFlange = rNutOuter + 11;
 
-      // 1. Cast-iron Base Plate (strictly below y = baseTopY = -44)
-      pushBox(-205, 205, floorY, baseTopY, -54, 54, [42, 50, 62], 0.15, "rgba(148,163,184,0.18)");
-      // Twin linear guide rails seated on top of base plate (y = -44..-36, z = ±34..±42)
-      pushBox(-150, 150, baseTopY, baseTopY + 7, 31, 41, [130, 144, 162], 0.55, "rgba(255,255,255,0.12)");
-      pushBox(-150, 150, baseTopY, baseTopY + 7, -41, -31, [130, 144, 162], 0.55, "rgba(255,255,255,0.12)");
+      // 1. Cast-iron Base Plate + Twin Linear Guide Rails + Mounting Bolts
+      pushBox(-205, 205, floorY, baseTopY, -54, 54, [44, 52, 66], 0.18, "rgba(148,163,184,0.18)");
+      pushBox(-150, 150, baseTopY, baseTopY + 7, 31, 41, [136, 150, 170], 0.58, "rgba(255,255,255,0.14)");
+      pushBox(-150, 150, baseTopY, baseTopY + 7, -41, -31, [136, 150, 170], 0.58, "rgba(255,255,255,0.14)");
 
-      // 2. Left Fixed Bearing Block (BK 固定端轴承座: x = -188..-156) & Right Support Block (BF 支撑端: x = 156..184)
-      pushBox(-190, -156, baseTopY, 26, -34, 34, [56, 68, 86], 0.28, "rgba(148,163,184,0.22)");
-      pushBox(156, 186, baseTopY, 24, -32, 32, [56, 68, 86], 0.28, "rgba(148,163,184,0.22)");
-      // Bearing retainer bronze/dark caps concentric with screw
-      pushHollowCylinderX(-193, -190, rScrewRoot * 0.72, 22, 16, [186, 146, 86], [186, 146, 86], 0.55);
-      pushHollowCylinderX(186, 189, rScrewRoot * 0.68, 20, 16, [186, 146, 86], [186, 146, 86], 0.55);
+      // 2. BK Fixed & BF Support Bearing Blocks + Bronze Retainer Caps + Top Hex Bolts
+      pushBox(-190, -156, baseTopY, 26, -34, 34, [58, 72, 92], 0.3, "rgba(148,163,184,0.22)");
+      pushBox(156, 186, baseTopY, 24, -32, 32, [58, 72, 92], 0.3, "rgba(148,163,184,0.22)");
+      // Hex mounting bolts on top of bearing blocks
+      for (const bz of [-22, 22]) {
+        pushBox(-178, -168, 26, 30, bz - 4, bz + 4, [186, 196, 212], 0.65);
+        pushBox(166, 176, 24, 28, bz - 4, bz + 4, [186, 196, 212], 0.65);
+      }
+      pushHollowCylinderX(-193, -190, rScrewRoot * 0.72, 22, 16, [192, 152, 88], [192, 152, 88], 0.58);
+      pushHollowCylinderX(186, 189, rScrewRoot * 0.68, 20, 16, [192, 152, 88], [192, 152, 88], 0.58);
 
-      // 3. Motor Input Journal + Coupling End on left (x = -222..-193)
-      pushCylinderX(-224, -193, rScrewRoot * 0.68, 16, [185, 198, 216], 0.65);
-      // Keyway flat indicator rotating with screw on input shaft
+      // 3. Motor Input Journal + Rotating Keyway Indicator
+      pushCylinderX(-224, -193, rScrewRoot * 0.68, 16, [188, 202, 220], 0.68, true);
       const keyAng = animRef.current.theta;
       const ky = Math.sin(keyAng) * (rScrewRoot * 0.68);
       const kz = Math.cos(keyAng) * (rScrewRoot * 0.68);
@@ -809,17 +751,17 @@ export default function App() {
         fill: "#f59e0b",
       });
 
-      // 4. Hardened Steel Screw Core Shaft (x = -156..+156)
-      pushCylinderX(-156, 156, rScrewRoot, 20, [168, 182, 202], 0.68, 0, Math.PI * 2, false);
+      // 4. Solid Hardened Steel Screw Core Shaft (with closed ends!)
+      pushCylinderX(-156, 156, rScrewRoot, 22, [166, 180, 200], 0.68, true);
 
-      // 5. Helical Ball Raceway Ridges along the Screw Shaft (strictly between rScrewRoot and rScrewCrest)
-      // Visual pitch P_vis proportional to lead
+      // 5. TRUE SOLID 3D Helical Thread Ridges (Crest + Left Flank + Right Flank connecting rScrewRoot -> rScrewCrest!)
       const visualPitch = clamp(p.lead * 1.45, 7.5, 22);
-      const totalScrewLen = 304; // -152..+152
-      const numHelixSteps = Math.min(260, Math.round((totalScrewLen / visualPitch) * 14));
+      const totalScrewLen = 304;
+      const numHelixSteps = Math.min(220, Math.round((totalScrewLen / visualPitch) * 12));
       const dTheta = ((totalScrewLen / visualPitch) * Math.PI * 2) / numHelixSteps;
       const dxStep = totalScrewLen / numHelixSteps;
-      const ridgeHalfW = visualPitch * 0.24;
+      const crestHalfW = visualPitch * 0.16;
+      const rootHalfW = visualPitch * 0.28;
 
       for (let i = 0; i < numHelixSteps; i++) {
         const a0 = i * dTheta + animRef.current.theta;
@@ -827,119 +769,146 @@ export default function App() {
         const x0 = -152 + i * dxStep;
         const x1 = x0 + dxStep;
         const am = (a0 + a1) * 0.5;
-        const tn = transformNormal(0.15, Math.sin(am), Math.cos(am));
-        if (tn.z < -0.18) continue;
+        const sa0 = Math.sin(a0);
+        const ca0 = Math.cos(a0);
+        const sa1 = Math.sin(a1);
+        const ca1 = Math.cos(a1);
+        const sam = Math.sin(am);
+        const cam = Math.cos(am);
 
-        const q0 = project(x0 - ridgeHalfW, Math.sin(a0) * rScrewCrest, Math.cos(a0) * rScrewCrest);
-        const q1 = project(x0 + ridgeHalfW, Math.sin(a0) * rScrewCrest, Math.cos(a0) * rScrewCrest);
-        const q2 = project(x1 + ridgeHalfW, Math.sin(a1) * rScrewCrest, Math.cos(a1) * rScrewCrest);
-        const q3 = project(x1 - ridgeHalfW, Math.sin(a1) * rScrewCrest, Math.cos(a1) * rScrewCrest);
+        const tnCrest = transformNormal(0, sam, cam);
+        if (tnCrest.z < -0.45) continue;
 
+        const cL0 = project(x0 - crestHalfW, sa0 * rScrewCrest, ca0 * rScrewCrest);
+        const cR0 = project(x0 + crestHalfW, sa0 * rScrewCrest, ca0 * rScrewCrest);
+        const cR1 = project(x1 + crestHalfW, sa1 * rScrewCrest, ca1 * rScrewCrest);
+        const cL1 = project(x1 - crestHalfW, sa1 * rScrewCrest, ca1 * rScrewCrest);
+
+        const rL0 = project(x0 - rootHalfW, sa0 * rScrewRoot, ca0 * rScrewRoot);
+        const rR0 = project(x0 + rootHalfW, sa0 * rScrewRoot, ca0 * rScrewRoot);
+        const rR1 = project(x1 + rootHalfW, sa1 * rScrewRoot, ca1 * rScrewRoot);
+        const rL1 = project(x1 - rootHalfW, sa1 * rScrewRoot, ca1 * rScrewRoot);
+
+        // Crest face
         items.push({
           kind: "face",
           pts: [
-            { sx: q0.sx, sy: q0.sy },
-            { sx: q1.sx, sy: q1.sy },
-            { sx: q2.sx, sy: q2.sy },
-            { sx: q3.sx, sy: q3.sy },
+            { sx: cL0.sx, sy: cL0.sy },
+            { sx: cR0.sx, sy: cR0.sy },
+            { sx: cR1.sx, sy: cR1.sy },
+            { sx: cL1.sx, sy: cL1.sy },
           ],
-          depth: (q0.depth + q1.depth + q2.depth + q3.depth) * 0.25,
-          fill: shadeColor([206, 218, 234], tn.x, tn.y, tn.z, 0.78),
+          depth: (cL0.depth + cR0.depth + cR1.depth + cL1.depth) * 0.25,
+          fill: shadeColor([214, 224, 238], tnCrest.x, tnCrest.y, tnCrest.z, 0.82),
+        });
+
+        // Left solid flank face (rRoot -> rCrest)
+        const tnL = transformNormal(-0.65, sam * 0.75, cam * 0.75);
+        items.push({
+          kind: "face",
+          pts: [
+            { sx: rL0.sx, sy: rL0.sy },
+            { sx: cL0.sx, sy: cL0.sy },
+            { sx: cL1.sx, sy: cL1.sy },
+            { sx: rL1.sx, sy: rL1.sy },
+          ],
+          depth: (rL0.depth + cL0.depth + cL1.depth + rL1.depth) * 0.25,
+          fill: shadeColor([178, 192, 212], tnL.x, tnL.y, tnL.z, 0.6),
+        });
+
+        // Right solid flank face (rCrest -> rRoot)
+        const tnR = transformNormal(0.65, sam * 0.75, cam * 0.75);
+        items.push({
+          kind: "face",
+          pts: [
+            { sx: cR0.sx, sy: cR0.sy },
+            { sx: rR0.sx, sy: rR0.sy },
+            { sx: rR1.sx, sy: rR1.sy },
+            { sx: cR1.sx, sy: cR1.sy },
+          ],
+          depth: (cR0.depth + rR0.depth + rR1.depth + cR1.depth) * 0.25,
+          fill: shadeColor([178, 192, 212], tnR.x, tnR.y, tnR.z, 0.6),
         });
       }
 
-      // 6. Ball Nut Assembly & Carriage Slider (centered at nutX)
+      // 6. Ball Nut Assembly & Linear Carriage Slider
       const activeSpan = p.turns * visualPitch;
       const nutHalfLen = Math.max(24, activeSpan * 0.5 + 10);
       const nutX0 = nutX - nutHalfLen;
       const nutX1 = nutX + nutHalfLen;
 
-      // Linear guide carriage saddle underneath nut (strictly connects bottom of nut flange to linear rails, zero overlap with shaft)
       const carriageTopY = -rNutOuter + 1;
-      pushBox(nutX - 20, nutX + 20, baseTopY + 7, carriageTopY, -43, -29, [78, 108, 148], 0.35, "rgba(180,210,255,0.22)");
-      pushBox(nutX - 20, nutX + 20, baseTopY + 7, carriageTopY, 29, 43, [78, 108, 148], 0.35, "rgba(180,210,255,0.22)");
-      // Cross bridge plate linking both linear carriages to the nut flange bottom
-      pushBox(nutX - 18, nutX + 18, baseTopY + 11, -rNutOuter, -32, 32, [68, 92, 128], 0.3);
+      pushBox(nutX - 20, nutX + 20, baseTopY + 7, carriageTopY, -43, -29, [78, 108, 148], 0.38, "rgba(180,210,255,0.22)");
+      pushBox(nutX - 20, nutX + 20, baseTopY + 7, carriageTopY, 29, 43, [78, 108, 148], 0.38, "rgba(180,210,255,0.22)");
+      pushBox(nutX - 18, nutX + 18, baseTopY + 11, -rNutOuter, -32, 32, [68, 92, 128], 0.32);
 
-      // Cutaway angle window: when cutaway is ON, remove front-top quadrant (-0.25..1.95 rad) so interior raceway & balls shine clearly!
       const nutAngStart = p.cutaway ? 1.92 : 0;
       const nutAngEnd = p.cutaway ? Math.PI * 2 - 0.22 : Math.PI * 2;
       const nutColor: [number, number, number] = [66, 122, 198];
       const cutColor: [number, number, number] = [218, 124, 58];
 
-      // Main cylindrical nut body
-      pushHollowCylinderX(nutX0, nutX1, rNutInner, rNutOuter, 24, nutColor, cutColor, 0.55, nutAngStart, nutAngEnd, 1);
+      pushHollowCylinderX(nutX0, nutX1, rNutInner, rNutOuter, 24, nutColor, cutColor, 0.58, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0 - 9, nutX0, rNutInner, rFlange, 24, [82, 138, 212], cutColor, 0.58, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0 - 11.5, nutX0 - 9, rScrewCrest + 0.6, rNutInner + 1.5, 18, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX1, nutX1 + 2.5, rScrewCrest + 0.6, rNutInner + 1.5, 18, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
 
-      // Mounting flange on left end of nut (x = nutX0 - 9 .. nutX0)
-      pushHollowCylinderX(
-        nutX0 - 9,
-        nutX0,
-        rNutInner,
-        rFlange,
-        24,
-        [82, 138, 212],
-        cutColor,
-        0.55,
-        p.cutaway ? 1.92 : 0,
-        p.cutaway ? Math.PI * 2 - 0.22 : Math.PI * 2,
-        1
-      );
-
-      // Dust wiper seals (black elastomer rings at both ends of nut, strictly outside rScrewCrest)
-      pushHollowCylinderX(nutX0 - 11.5, nutX0 - 9, rScrewCrest + 0.6, rNutInner + 1.5, 18, [34, 40, 50], [34, 40, 50], 0.2, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX1, nutX1 + 2.5, rScrewCrest + 0.6, rNutInner + 1.5, 18, [34, 40, 50], [34, 40, 50], 0.2, nutAngStart, nutAngEnd);
-
-      // 7. Recirculating Chrome Steel Balls (Active Helical Path + External Return Tube!)
-      // Active path spans x = nutX - activeSpan/2 .. nutX + activeSpan/2
+      // 7. TRUE 3D Cylindrical External Return Tube + Recirculating Chrome Steel Balls
       const activeBallsCount = Math.round(p.turns * 10);
       const returnBallsCount = 7;
       const totalBalls = activeBallsCount + returnBallsCount;
-
-      // Balls roll at half screw angular speed along the closed loop
       const ballLoopAdvance = (animRef.current.theta * 0.5) / (Math.PI * 2 * p.turns);
 
-      // External return tube geometry (arched copper/brass tube perched on top-front of nut at angle ~1.18 rad)
-      const tubeAngle = 1.18; // upper-front visible arch
+      const tubeAngle = 1.18;
       const tubeStartX = nutX - activeSpan * 0.48;
       const tubeEndX = nutX + activeSpan * 0.48;
       const tubeArchR = rNutOuter + 8.5;
 
-      // Draw return tube segments as semi-translucent metallic arch so balls inside are visible!
-      const tubeSegs = 14;
+      // Solid 3D 6-sided tubular return arch (semi-translucent brass glass tube so balls inside stay visible!)
+      const tubeSegs = 12;
+      const tubeSides = 6;
+      const tubeR = rBall + 1.3;
+      const saT = Math.sin(tubeAngle);
+      const caT = Math.cos(tubeAngle);
       for (let i = 0; i < tubeSegs; i++) {
         const u0 = i / tubeSegs;
         const u1 = (i + 1) / tubeSegs;
         const tx0 = tubeStartX + (tubeEndX - tubeStartX) * u0;
         const tx1 = tubeStartX + (tubeEndX - tubeStartX) * u1;
-        const r0 = rPitch + (tubeArchR - rPitch) * Math.sin(u0 * Math.PI);
-        const r1 = rPitch + (tubeArchR - rPitch) * Math.sin(u1 * Math.PI);
-        const halfT = 3.2;
-        const sa = Math.sin(tubeAngle);
-        const ca = Math.cos(tubeAngle);
-        const perpY = ca * halfT;
-        const perpZ = -sa * halfT;
+        const rr0 = rPitch + (tubeArchR - rPitch) * Math.sin(u0 * Math.PI);
+        const rr1 = rPitch + (tubeArchR - rPitch) * Math.sin(u1 * Math.PI);
 
-        const pA = project(tx0, sa * r0 - perpY, ca * r0 - perpZ);
-        const pB = project(tx0, sa * r0 + perpY, ca * r0 + perpZ);
-        const pC = project(tx1, sa * r1 + perpY, ca * r1 + perpZ);
-        const pD = project(tx1, sa * r1 - perpY, ca * r1 - perpZ);
+        for (let s = 0; s < tubeSides; s++) {
+          const ph0 = (s / tubeSides) * Math.PI * 2;
+          const ph1 = ((s + 1) / tubeSides) * Math.PI * 2;
+          // Local ring around tube centerline: radial (saT, caT) and tangent (caT, -saT)
+          const o0y = saT * Math.cos(ph0) * tubeR + caT * Math.sin(ph0) * tubeR;
+          const o0z = caT * Math.cos(ph0) * tubeR - saT * Math.sin(ph0) * tubeR;
+          const o1y = saT * Math.cos(ph1) * tubeR + caT * Math.sin(ph1) * tubeR;
+          const o1z = caT * Math.cos(ph1) * tubeR - saT * Math.sin(ph1) * tubeR;
 
-        items.push({
-          kind: "face",
-          pts: [
-            { sx: pA.sx, sy: pA.sy },
-            { sx: pB.sx, sy: pB.sy },
-            { sx: pC.sx, sy: pC.sy },
-            { sx: pD.sx, sy: pD.sy },
-          ],
-          depth: (pA.depth + pB.depth + pC.depth + pD.depth) * 0.25 + 2,
-          fill: "rgba(234, 179, 8, 0.30)",
-          stroke: "rgba(250, 204, 21, 0.72)",
-          lineWidth: 1.1,
-        });
+          const pA = project(tx0, saT * rr0 + o0y, caT * rr0 + o0z);
+          const pB = project(tx0, saT * rr0 + o1y, caT * rr0 + o1z);
+          const pC = project(tx1, saT * rr1 + o1y, caT * rr1 + o1z);
+          const pD = project(tx1, saT * rr1 + o0y, caT * rr1 + o0z);
+
+          const phm = (ph0 + ph1) * 0.5;
+          const tn = transformNormal(0, saT * Math.cos(phm) + caT * Math.sin(phm), caT * Math.cos(phm) - saT * Math.sin(phm));
+          items.push({
+            kind: "face",
+            pts: [
+              { sx: pA.sx, sy: pA.sy },
+              { sx: pB.sx, sy: pB.sy },
+              { sx: pC.sx, sy: pC.sy },
+              { sx: pD.sx, sy: pD.sy },
+            ],
+            depth: (pA.depth + pB.depth + pC.depth + pD.depth) * 0.25 + 1.5,
+            fill: shadeColor([234, 179, 28], tn.x, tn.y, tn.z, 0.5),
+            alpha: 0.34,
+          });
+        }
       }
 
-      // Place each chrome steel ball along the closed loop [0..1)
+      // Chrome steel balls
       for (let i = 0; i < totalBalls; i++) {
         let s = (i / totalBalls + ballLoopAdvance) % 1;
         if (s < 0) s += 1;
@@ -951,16 +920,14 @@ export default function App() {
         let inTube = false;
 
         if (s < activeFraction) {
-          // Rolling in helical raceway between screw and nut
-          const u = s / activeFraction; // 0..1 along active turns
+          const u = s / activeFraction;
           bx = tubeStartX + (tubeEndX - tubeStartX) * u;
           const phi = tubeAngle + u * p.turns * Math.PI * 2;
           by = Math.sin(phi) * rPitch;
           bz = Math.cos(phi) * rPitch;
         } else {
-          // Returning through the external return tube arch
           inTube = true;
-          const u = (s - activeFraction) / (1 - activeFraction); // 0..1 from right end back to left end
+          const u = (s - activeFraction) / (1 - activeFraction);
           bx = tubeEndX + (tubeStartX - tubeEndX) * u;
           const archR = rPitch + (tubeArchR - rPitch) * Math.sin(u * Math.PI);
           by = Math.sin(tubeAngle) * archR;
@@ -968,7 +935,7 @@ export default function App() {
         }
 
         const pr = project(bx, by, bz);
-        const screenR = Math.max(2.6, (rBall * focal) / Math.max(80, pr.depth));
+        const screenR = Math.max(2.8, (rBall * focal) / Math.max(80, pr.depth));
         items.push({
           kind: "ball",
           sx: pr.sx,
@@ -979,14 +946,11 @@ export default function App() {
         });
       }
 
-      // Painter's algorithm sort: farthest depth first
       items.sort((a, b) => b.depth - a.depth);
 
       for (const item of items) {
         if (item.kind === "face") {
-          if (item.alpha !== undefined && item.alpha < 1) {
-            ctx.globalAlpha = item.alpha;
-          }
+          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = item.alpha;
           ctx.beginPath();
           ctx.moveTo(item.pts[0].sx, item.pts[0].sy);
           for (let k = 1; k < item.pts.length; k++) {
@@ -1000,11 +964,8 @@ export default function App() {
             ctx.lineWidth = item.lineWidth ?? 0.8;
             ctx.stroke();
           }
-          if (item.alpha !== undefined && item.alpha < 1) {
-            ctx.globalAlpha = 1;
-          }
+          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = 1;
         } else {
-          // Glossy chrome steel ball with radial specular highlight
           const grad = ctx.createRadialGradient(
             item.sx - item.r * 0.32,
             item.sy - item.r * 0.34,
@@ -1033,7 +994,7 @@ export default function App() {
         }
       }
 
-      // 8. Optional 3D Engineering Callout Annotations (hidden in Pure Mode or when toggled off)
+      // 8. Clean Adaptive 3D Callouts
       if (p.showLabels && !p.pureMode) {
         const drawCallout = (
           wx: number,
@@ -1086,37 +1047,9 @@ export default function App() {
 
         const isEndView = Math.abs(Math.sin(cam.yaw)) > 0.78;
         if (isEndView) {
-          // End-on view: keep 3 crisp cross-section labels placed cleanly in outer corners away from the model
-          drawCallout(
-            nutX,
-            Math.sin(tubeAngle) * tubeArchR,
-            Math.cos(tubeAngle) * tubeArchR,
-            0,
-            0,
-            "外循环回珠管 (钢球回流)",
-            "#facc15",
-            { x: cssW - 178, y: 46 }
-          );
-          drawCallout(
-            nutX - nutHalfLen - 4,
-            rFlange * 0.78,
-            -rFlange * 0.45,
-            0,
-            0,
-            "滚珠螺母 & 安装法兰",
-            "#60a5fa",
-            { x: 18, y: 46 }
-          );
-          drawCallout(
-            nutX + 6,
-            rPitch * 0.2,
-            rPitch * 0.95,
-            0,
-            0,
-            "精密滚道钢球 (滚动摩擦)",
-            "#38bdf8",
-            { x: cssW - 182, y: cssH - 64 }
-          );
+          drawCallout(nutX, Math.sin(tubeAngle) * tubeArchR, Math.cos(tubeAngle) * tubeArchR, 0, 0, "外循环回珠管 (钢球回流)", "#facc15", { x: cssW - 178, y: 46 });
+          drawCallout(nutX - nutHalfLen - 4, rFlange * 0.78, -rFlange * 0.45, 0, 0, "滚珠螺母 & 安装法兰", "#60a5fa", { x: 18, y: 46 });
+          drawCallout(nutX + 6, rPitch * 0.2, rPitch * 0.95, 0, 0, "精密滚道钢球 (滚动摩擦)", "#38bdf8", { x: cssW - 182, y: cssH - 64 });
         } else {
           drawCallout(nutX, Math.sin(tubeAngle) * tubeArchR, Math.cos(tubeAngle) * tubeArchR, 28, -42, "外循环回珠管 (钢球回流)", "#facc15");
           drawCallout(nutX - nutHalfLen - 4, rFlange * 0.78, 0, -148, -46, "滚珠螺母 & 安装法兰", "#60a5fa");
@@ -1126,7 +1059,6 @@ export default function App() {
           drawCallout(nutX > 0 ? -90 : 90, rScrewCrest, 0, -40, 48, `丝杠轴 (d₀=${p.d0} / Ph=${p.lead})`, "#cbd5e1");
         }
 
-        // Linear feed direction arrow above nut
         const arrowDir = animRef.current.dir * (p.rpm >= 0 ? 1 : -1);
         if (p.playing && p.rpm !== 0) {
           const a0 = project(nutX - 18 * arrowDir, rFlange + 18, 0);
@@ -1149,16 +1081,18 @@ export default function App() {
         }
       }
 
-      // Bottom-left compact HUD hint (hidden in Pure Mode)
       if (!p.pureMode) {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(12, cssH - 34, 248, 24, 6);
+        ctx.roundRect(12, cssH - 36, 252, 24, 6);
         ctx.fill();
-        ctx.fillStyle = "rgba(226, 232, 240, 0.85)";
+        ctx.stroke();
+        ctx.fillStyle = "rgba(226, 232, 240, 0.88)";
         ctx.font = "500 11px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textBaseline = "middle";
-        ctx.fillText("拖拽 360° 旋转 · 滚轮/双指缩放 · 双击复位", 20, cssH - 22);
+        ctx.fillText("拖拽 360° 旋转 · 滚轮/双指缩放 · 双击复位", 20, cssH - 24);
       }
 
       ctx.restore();
@@ -1184,11 +1118,10 @@ export default function App() {
   return (
     <Page
       title="滚珠丝杠副 · 3D 动态交互实验台"
-      summary="拖动 360° 观察滚珠丝杠、剖视螺母与外循环回珠管内钢球的实时滚动循环，调节公称直径、导程、转速与轴向负载，即时计算进给速度、导程角、传动效率与驱动转矩。"
+      summary="全封闭 3D 实体建模：观察带真实左右牙侧壁的滚珠丝杠、剖视螺母与立体圆柱回珠管内钢球的实时滚动循环，实时计算进给速度、效率与驱动转矩。"
       width="wide"
       lang="zh-Hans"
     >
-      {/* 1. 3D Interactive Viewport */}
       <Section
         heading="3D 实体装配与钢球外循环演示"
         caption={`当前螺母轴向位移 x = ${nutPosMm > 0 ? `+${nutPosMm}` : nutPosMm} mm · 公称直径 d₀ = ${d0} mm · 导程 Ph = ${lead} mm`}
@@ -1206,170 +1139,110 @@ export default function App() {
       >
         <div
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 12,
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 10,
-          }}
-        >
-          <Segmented<ViewPreset>
-            value={viewPreset}
-            onChange={applyViewPreset}
-            options={[
-              { value: "iso", label: "3D 轴测" },
-              { value: "front", label: "正视剖面" },
-              { value: "end", label: "端面视角" },
-              { value: "top", label: "俯视视角" },
-            ]}
-          />
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
-            <Toggle label="螺母剖视" value={cutaway} onChange={setCutaway} />
-            <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
-            <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
-          </div>
-        </div>
-
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: 450,
-            borderRadius: 14,
+            borderRadius: 16,
             overflow: "hidden",
             border: `1px solid ${theme.border.default}`,
-            background: "#0b111c",
-            userSelect: "none",
+            background: "#070b14",
           }}
         >
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
+          {/* Sleek CAD Viewport Top Control Strip */}
+          <div
             style={{
-              width: "100%",
-              height: "100%",
-              display: "block",
-              cursor: "grab",
-              touchAction: "none",
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 10,
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 14px",
+              background: theme.bg.subtle,
+              borderBottom: `1px solid ${theme.border.subtle}`,
             }}
-          />
+          >
+            <Segmented<ViewPreset>
+              value={viewPreset}
+              onChange={applyViewPreset}
+              options={[
+                { value: "iso", label: "3D 轴测" },
+                { value: "front", label: "正视剖面" },
+                { value: "end", label: "端面视角" },
+                { value: "top", label: "俯视视角" },
+              ]}
+            />
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+              <Toggle label="螺母剖视" value={cutaway} onChange={setCutaway} />
+              <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
+              <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
+            </div>
+          </div>
+
+          <div style={{ position: "relative", width: "100%", height: 460, userSelect: "none" }}>
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onWheel={handleWheel}
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "block",
+                cursor: "grab",
+                touchAction: "none",
+              }}
+            />
+          </div>
         </div>
       </Section>
 
-      {/* 2. Key Engineering Parameters */}
       <Section heading="结构与工况参数调节">
         <Grid columns={3}>
-          <Select<string>
-            label="公称直径 d₀"
-            value={diameterStr}
-            onChange={setDiameterStr}
-            options={DIAMETER_OPTIONS}
-          />
-          <Select<string>
-            label="导程 Ph"
-            value={leadStr}
-            onChange={setLeadStr}
-            options={LEAD_OPTIONS}
-          />
-          <Select<string>
-            label="钢球有效循环圈数 i"
-            value={turnsStr}
-            onChange={setTurnsStr}
-            options={TURNS_OPTIONS}
-          />
+          <Select<string> label="公称直径 d₀" value={diameterStr} onChange={setDiameterStr} options={DIAMETER_OPTIONS} />
+          <Select<string> label="导程 Ph" value={leadStr} onChange={setLeadStr} options={LEAD_OPTIONS} />
+          <Select<string> label="钢球有效循环圈数 i" value={turnsStr} onChange={setTurnsStr} options={TURNS_OPTIONS} />
         </Grid>
 
         <Grid columns={3}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>输入转速 n</span>
               <strong style={{ color: theme.text.primary }}>{rpm} rpm</strong>
             </div>
-            <input
-              type="range"
-              min={-300}
-              max={300}
-              step={10}
-              value={rpm}
-              onChange={handleRpmChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={-300} max={300} step={10} value={rpm} onChange={handleRpmChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>轴向工作负载 Fa</span>
               <strong style={{ color: theme.text.primary }}>{axialLoadN} N</strong>
             </div>
-            <input
-              type="range"
-              min={500}
-              max={10000}
-              step={250}
-              value={axialLoadN}
-              onChange={handleLoadChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={500} max={10000} step={250} value={axialLoadN} onChange={handleLoadChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: theme.text.secondary }}>
               <span>当量摩擦系数 μ</span>
               <strong style={{ color: theme.text.primary }}>{frictionMu.toFixed(3)}</strong>
             </div>
-            <input
-              type="range"
-              min={0.003}
-              max={0.012}
-              step={0.001}
-              value={frictionMu}
-              onChange={handleMuChange}
-              style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-            />
+            <input type="range" min={0.003} max={0.012} step={0.001} value={frictionMu} onChange={handleMuChange} style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }} />
           </div>
         </Grid>
       </Section>
 
-      {/* 3. Real-time Calculations */}
       <Section heading="实时运动学与力学计算">
         <Text>
           滚珠丝杠以钢球滚动摩擦取代滑动摩擦，当量摩擦角 φv 仅约 0.17°–0.69°，因此正传动效率普遍高达 90% 以上，同时几乎不具备自锁能力。
         </Text>
         <Metrics
           metrics={[
-            {
-              value: `${metricsData.linearSpeedMmS.toFixed(1)} mm/s`,
-              label: "直线进给速度 v",
-              detail: `v = |n| · Ph / 60`,
-            },
-            {
-              value: `${metricsData.lambdaDeg.toFixed(2)}°`,
-              label: "导程角 λ",
-              detail: `φv = ${metricsData.phiDeg.toFixed(2)}°`,
-            },
-            {
-              value: `${metricsData.efficiency.toFixed(1)}%`,
-              label: "理论传动效率 η",
-              detail: `同尺寸梯形丝杠约 ${metricsData.acmeEff.toFixed(1)}%`,
-              tone: "success",
-            },
-            {
-              value: `${metricsData.torqueNm.toFixed(2)} N·m`,
-              label: "所需驱动转矩 T",
-              detail: `输入功率 ${metricsData.powerW.toFixed(1)} W`,
-            },
+            { value: `${metricsData.linearSpeedMmS.toFixed(1)} mm/s`, label: "直线进给速度 v", detail: "v = |n| · Ph / 60" },
+            { value: `${metricsData.lambdaDeg.toFixed(2)}°`, label: "导程角 λ", detail: `φv = ${metricsData.phiDeg.toFixed(2)}°` },
+            { value: `${metricsData.efficiency.toFixed(1)}%`, label: "理论传动效率 η", detail: `同尺寸梯形丝杠约 ${metricsData.acmeEff.toFixed(1)}%`, tone: "success" },
+            { value: `${metricsData.torqueNm.toFixed(2)} N·m`, label: "所需驱动转矩 T", detail: `输入功率 ${metricsData.powerW.toFixed(1)} W` },
           ]}
         />
 
-        <Callout
-          lead={metricsData.selfLocking ? "当前处于自锁区 (λ ≤ φv)" : "无自锁提示 (λ > φv，可逆传动)"}
-          tone={metricsData.selfLocking ? "info" : "warning"}
-        >
+        <Callout lead={metricsData.selfLocking ? "当前处于自锁区 (λ ≤ φv)" : "无自锁提示 (λ > φv，可逆传动)"} tone={metricsData.selfLocking ? "info" : "warning"}>
           {metricsData.selfLocking
             ? "导程角小于当量摩擦角，反向轴向力不会驱使丝杠自行反转。"
             : `当前导程角 λ = ${metricsData.lambdaDeg.toFixed(2)}° 远大于当量摩擦角 φv = ${metricsData.phiDeg.toFixed(2)}°，滚珠丝杠可高效实现直线→旋转的逆传动；若用于垂直升降轴（如数控机床 Z 轴），断电时工作台会因重力下滑，必须配置失电电磁制动器。`}
@@ -1378,7 +1251,6 @@ export default function App() {
 
       <Divider />
 
-      {/* 4. Efficiency Curve & Comparison */}
       <Section heading="传动效率随导程角变化对比（滚珠丝杠 vs 梯形滑动丝杠）">
         <Grid columns={2}>
           <LineChart

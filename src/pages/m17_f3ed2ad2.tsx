@@ -422,14 +422,35 @@ function pushWheelAssembly(
   const rimCol: [number, number, number] = [196, 206, 220];
   const brakeCol: [number, number, number] = [150, 160, 174];
 
-  // 轮毂与刹车盘（内侧）
+  // 轮毂与实体刹车盘（完整闭合圆周壁 + 连接主销的实心轮轴套筒，杜绝空心/悬空感）
   const discX = sideSign * 11;
   const discPtsIn: Vec3[] = [];
   const discPtsOut: Vec3[] = [];
+  const axleIn: Vec3[] = [];
+  const axleOut: Vec3[] = [];
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2;
-    discPtsIn.push(localToWorld(discX - 2, Math.cos(a) * 24, Math.sin(a) * 24));
-    discPtsOut.push(localToWorld(discX + 2, Math.cos(a) * 24, Math.sin(a) * 24));
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    discPtsIn.push(localToWorld(discX - 2.2, ca * 24, sa * 24));
+    discPtsOut.push(localToWorld(discX + 2.2, ca * 24, sa * 24));
+    axleIn.push(localToWorld(0, ca * 9, sa * 9));
+    axleOut.push(localToWorld(hubX, ca * 9, sa * 9));
+  }
+  // 实心轮轴筒壁（连接主销与轮毂）
+  for (let i = 0; i < 14; i++) {
+    const j = (i + 1) % 14;
+    out.push({
+      pts: [axleIn[i], axleOut[i], axleOut[j], axleIn[j]],
+      color: [118, 130, 148],
+      metalness: 0.58,
+    });
+    // 刹车盘圆周厚度壁
+    out.push({
+      pts: [discPtsIn[i], discPtsOut[i], discPtsOut[j], discPtsIn[j]],
+      color: [130, 140, 156],
+      metalness: 0.62,
+    });
   }
   out.push({ pts: discPtsIn, color: brakeCol, metalness: 0.55 });
   out.push({ pts: discPtsOut, color: brakeCol, metalness: 0.55 });
@@ -1050,9 +1071,12 @@ function renderSteering3D(
   showAnnotations: boolean,
   isDark: boolean
 ) {
-  // 清空背景并绘制柔和工程网格
+  // 清空背景并绘制柔和工作室渐变背光与工程网格
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = isDark ? "#0d131f" : "#f4f7fb";
+  const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.48, 24, w * 0.5, h * 0.52, Math.max(w, h) * 0.65);
+  bgGrad.addColorStop(0, isDark ? "#152136" : "#ffffff");
+  bgGrad.addColorStop(1, isDark ? "#090e18" : "#e8eef6");
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
   const project = makeProjector(cam, w, h);

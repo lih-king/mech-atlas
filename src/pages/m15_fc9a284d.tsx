@@ -761,11 +761,15 @@ export default function TimingBeltLab() {
       const oB0: Vec3 = { x: outerRing[j].x, y: outerRing[j].y, z: zB0 };
       const oB1: Vec3 = { x: outerRing[j].x, y: outerRing[j].y, z: zB1 };
       const oA1: Vec3 = { x: outerRing[i].x, y: outerRing[i].y, z: zB1 };
+      const iA0: Vec3 = { x: innerRing[i].x, y: innerRing[i].y, z: zB0 };
+      const iB0: Vec3 = { x: innerRing[j].x, y: innerRing[j].y, z: zB0 };
       const iA1: Vec3 = { x: innerRing[i].x, y: innerRing[i].y, z: zB1 };
       const iB1: Vec3 = { x: innerRing[j].x, y: innerRing[j].y, z: zB1 };
-      // 外侧面（带背）与前缘厚度面
+      // 完整四面封闭实体带背：外侧面、内侧面、前缘厚度面、后缘厚度面（任意视角均无空心）
       pushQuad(oA0, oB0, oB1, oA1, beltBackBase);
+      pushQuad(iA0, iB0, iB1, iA1, beltBackBase);
       pushQuad(iA1, iB1, oB1, oA1, beltBackBase);
+      pushQuad(iA0, iB0, oB0, oA0, beltBackBase);
     }
 
     // 3d. Zb 个独立 3D 梯形同步带齿（从节线向内突出 TOOTH_H，精确落入轮槽中心！）
@@ -788,11 +792,16 @@ export default function TimingBeltLab() {
       const f1: Vec3 = { x: r2x, y: r2y, z: zB1 };
       const f2: Vec3 = { x: t2x, y: t2y, z: zB1 };
       const f3: Vec3 = { x: t1x, y: t1y, z: zB1 };
+      const b0: Vec3 = { x: r1x, y: r1y, z: zB0 };
+      const b1: Vec3 = { x: r2x, y: r2y, z: zB0 };
       const b2: Vec3 = { x: t2x, y: t2y, z: zB0 };
       const b3: Vec3 = { x: t1x, y: t1y, z: zB0 };
-      // 齿前端面 + 齿顶面
+      // 完整 5 面封闭梯形实体齿：前/后端面、齿顶面、左右齿侧面（旋转背面不再空心）
       pushQuad(f0, f1, f2, f3, beltToothBase, edgeColor, 0.5);
+      pushQuad(b0, b1, b2, b3, beltToothBase, edgeColor, 0.5);
       pushQuad(b3, b2, f2, f3, beltToothBase);
+      pushQuad(b0, b3, f3, f0, beltToothBase);
+      pushQuad(b1, b2, f2, f1, beltToothBase);
     }
 
     // Layer 4: 轮毂凸台 + 钢质主轴端头 (z: +11 ~ +19)
