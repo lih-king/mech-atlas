@@ -31,7 +31,7 @@ export function Overview({ query, category, onQuery, onCategory }: Props) {
             type="search"
             value={query}
             onChange={(e) => onQuery(e.target.value)}
-            placeholder="搜索编号或名称，如蜗杆、差速器"
+            placeholder="搜索编号、名称、原理或应用，如汽车、数控、自锁"
           />
         </label>
         <div className="chip-row" role="tablist" aria-label="按类别筛选">
@@ -113,6 +113,15 @@ function MechanismCard({ item }: { item: Mechanism }) {
       </div>
       <h2>{item.title}</h2>
       <p>{item.summary}</p>
+      {item.applications.length > 0 ? (
+        <div className="app-tags" aria-label="典型应用">
+          {item.applications.slice(0, 3).map((tag) => (
+            <span key={tag} className="app-tag">
+              {tag}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <span className="card-cta">进入实验台</span>
     </button>
   );

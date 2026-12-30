@@ -208,6 +208,25 @@ select {
   overflow: hidden;
 }
 
+.app-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.app-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid #d5dee6;
+  background: #f4f7fa;
+  color: #3d4f5f;
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .mech-card-top {
   display: flex;
   justify-content: space-between;
@@ -387,8 +406,66 @@ select {
 }
 
 .stage {
-  padding: 12px 16px 32px;
+  padding: 12px 16px 16px;
   min-width: 0;
+}
+
+.notes-panel {
+  margin: 10px 16px 0;
+  border: 1px solid #d5dee6;
+  background: #fff;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.notes-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  background: #f7f9fb;
+  color: #1c2834;
+  padding: 12px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+
+.notes-toggle-hint {
+  color: #1d4e89;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.notes-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px 18px;
+}
+
+.notes-block h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.notes-block p,
+.notes-block li {
+  margin: 0;
+  color: #3d4f5f;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.notes-block ul {
+  margin: 0;
+  padding-left: 1.15em;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .stage canvas {
@@ -463,7 +540,17 @@ select {
   }
 
   .stage {
-    padding: 8px 8px 28px;
+    padding: 8px 8px 12px;
+  }
+
+  .notes-panel {
+    margin: 8px 8px 0;
+  }
+
+  .notes-toggle,
+  .notes-body {
+    padding-left: 12px;
+    padding-right: 12px;
   }
 
   .overview {
