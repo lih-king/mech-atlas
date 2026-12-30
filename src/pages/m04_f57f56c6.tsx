@@ -639,6 +639,41 @@ export default function CamMechanismLab() {
     }
     ctx.restore();
 
+    // 6. 3D 实体螺旋复位弹簧（真实 3D 实体截面管，并入深度排序环绕推杆前后不穿模）
+    const springBotY = guideY1 + 1;
+    const springTopY = rodTopY - 6;
+    const turns = 6;
+    const springSteps = turns * 14;
+    const springR = 9.8;
+    const wireR = 1.45;
+    const ringPts = (t: number): [Vec3, Vec3, Vec3, Vec3] => {
+      const a = t * turns * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const cx = springR * ca;
+      const cy = springBotY + (springTopY - springBotY) * t;
+      const cz = springR * sa;
+      // 4 点实体截面（径向内外 + 轴向上下），受光照且参与 Painter 深度排序
+      return [
+        { x: cx + wireR * ca, y: cy, z: cz + wireR * sa },
+        { x: cx, y: cy + wireR, z: cz },
+        { x: cx - wireR * ca, y: cy, z: cz - wireR * sa },
+        { x: cx, y: cy - wireR, z: cz },
+      ];
+    };
+    const springColor: [number, number, number] = isDark ? [196, 208, 224] : [132, 146, 166];
+    let prevRing = ringPts(0);
+    pushPoly(prevRing, springColor, edgeColor, 0.5);
+    for (let i = 1; i <= springSteps; i += 1) {
+      const curRing = ringPts(i / springSteps);
+      for (let s = 0; s < 4; s += 1) {
+        const sn = (s + 1) % 4;
+        pushQuad(prevRing[s], prevRing[sn], curRing[sn], curRing[s], springColor);
+      }
+      prevRing = curRing;
+    }
+    pushPoly(prevRing, springColor, edgeColor, 0.5);
+
     // 按深度由远到近排序绘制所有 3D 实体面（Painter's Algorithm）
     faces.sort((a, b) => a.depth - b.depth);
     for (const f of faces) {
@@ -656,45 +691,6 @@ export default function CamMechanismLab() {
         ctx.stroke();
       }
     }
-
-    // 6. 3D 螺旋复位弹簧（套在推杆外，位于导套顶面到推杆顶帽之间，随 s 实时伸缩！）
-    const springBotY = guideY1 + 1;
-    const springTopY = rodTopY - 6;
-    const turns = 6;
-    const springSteps = turns * 18;
-    const springR = 9.8;
-    ctx.save();
-    ctx.lineCap = "round";
-    for (let i = 0; i < springSteps; i += 1) {
-      const t0 = i / springSteps;
-      const t1 = (i + 1) / springSteps;
-      const a0 = t0 * turns * Math.PI * 2;
-      const a1 = t1 * turns * Math.PI * 2;
-      const p0 = project({
-        x: springR * Math.cos(a0),
-        y: springBotY + (springTopY - springBotY) * t0,
-        z: springR * Math.sin(a0),
-      });
-      const p1 = project({
-        x: springR * Math.cos(a1),
-        y: springBotY + (springTopY - springBotY) * t1,
-        z: springR * Math.sin(a1),
-      });
-      const frontSide = Math.sin((a0 + a1) * 0.5) >= 0;
-      ctx.strokeStyle = frontSide
-        ? isDark
-          ? "rgba(218, 228, 240, 0.9)"
-          : "rgba(55, 65, 81, 0.9)"
-        : isDark
-          ? "rgba(130, 145, 165, 0.45)"
-          : "rgba(100, 116, 139, 0.4)";
-      ctx.lineWidth = frontSide ? 2.4 : 1.7;
-      ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
-      ctx.stroke();
-    }
-    ctx.restore();
 
     // 7. 3D 空间中的工程标注层（贴于凸轮前表面 z = camHalfT + 1.5）
     const zMark = camHalfT + 1.5;

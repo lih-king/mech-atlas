@@ -353,7 +353,7 @@ export default function App() {
       const dirSign = reverse ? -1 : 1;
       if (playing) {
         const omega1 = ((rpm * 2 * Math.PI) / 60) * dirSign;
-        theta1Ref.current = (theta1Ref.current + omega1 * dt) % (Math.PI * 200);
+        theta1Ref.current += omega1 * dt;
       }
 
       const rect = canvas.getBoundingClientRect();
@@ -445,7 +445,7 @@ export default function App() {
         const n = faceNormal(pts[0], pts[1], pts[2]);
         // 双面安全法向校正（确保视角旋转到任意方向时始终取朝向相机的法向分量着色）
         const nz = n.z;
-        if (nz < -0.15) return;
+        if (nz < -0.45) return;
         const depth = (pts[0].z + pts[1].z + pts[2].z + pts[3].z) * 0.25;
         faces.push({
           pts,
@@ -582,9 +582,11 @@ export default function App() {
             const next = (i + 1) % cSegs;
             pushDoubleSidedQuad([r0[i], r1[i], r1[next], r0[next]], rgb, 0.35);
           }
+          const capC0 = isGear1 ? toView(-a0, 0, 0) : toView(0, a0, 0);
           const capC = isGear1 ? toView(-a1, 0, 0) : toView(0, a1, 0);
           for (let i = 0; i < cSegs; i += 1) {
             const next = (i + 1) % cSegs;
+            pushDoubleSidedQuad([capC0, r0[i], r0[next], capC0], rgb, 0.25);
             pushDoubleSidedQuad([capC, r1[next], r1[i], capC], rgb, 0.25);
           }
           if (keyway) {
