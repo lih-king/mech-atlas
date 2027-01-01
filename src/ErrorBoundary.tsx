@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
-type Props = { resetKey: string; children: ReactNode };
+type Props = { resetKey: string; onRetry?: () => void; children: ReactNode };
 type State = { error: Error | null };
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -26,7 +26,14 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="lab-error" role="alert">
           <h2>这一讲暂时无法显示</h2>
           <p>{this.state.error.message}</p>
-          <button type="button" onClick={() => this.setState({ error: null })}>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => {
+              this.props.onRetry?.();
+              this.setState({ error: null });
+            }}
+          >
             重试
           </button>
         </div>

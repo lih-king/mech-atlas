@@ -11,6 +11,7 @@ function clampNum(raw: string | null): number | null {
 
 export function parseRoute(loc: Location = window.location): Route {
   const hash = loc.hash.replace(/^#/, "");
+  if (hash === "/") return { view: "overview" };
   const hashMatch = hash.match(/^\/?m\/?0*(\d{1,2})\/?$/i);
   if (hashMatch) {
     const num = clampNum(hashMatch[1]);

@@ -16,6 +16,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasResize,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
@@ -127,6 +129,14 @@ export default function UniversalJointLab() {
   const canvas3DRef = useRef<HTMLCanvasElement | null>(null);
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingChartRef = useRef<boolean>(false);
+  const canvas3DResizeRev = useCanvasResize(canvas3DRef);
+  const chartResizeRev = useCanvasResize(chartCanvasRef);
+
+  useCanvasWheel(canvas3DRef, (e) => {
+    e.preventDefault();
+    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
+    camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
+  });
 
   const camRef = useRef({
     yaw: -24,
@@ -721,7 +731,7 @@ export default function UniversalJointLab() {
     ctx.restore();
 
     ctx.restore();
-  }, [phi1Deg, alphaDeg, mode, showLabels, theme, viewHud, metrics]);
+  }, [phi1Deg, alphaDeg, mode, showLabels, theme, viewHud, metrics, canvas3DResizeRev]);
 
   // 绘制联动角速度波动曲线 ω2 / ω1 与相位差曲线
   useEffect(() => {
@@ -928,7 +938,7 @@ export default function UniversalJointLab() {
     ctx.textAlign = "left";
 
     ctx.restore();
-  }, [phi1Deg, alphaDeg, mode, metrics, theme]);
+  }, [phi1Deg, alphaDeg, mode, metrics, theme, chartResizeRev]);
 
   const scrubChart = (e: PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1090,12 +1100,6 @@ export default function UniversalJointLab() {
                 camRef.current.dragging = false;
               }}
               onDoubleClick={() => setViewPreset(-24, 20, 1)}
-              onWheel={(e: SyntheticEvent<HTMLCanvasElement>) => {
-                e.preventDefault();
-                const deltaY = (e.nativeEvent as globalThis.WheelEvent).deltaY;
-                const next = camRef.current.targetZoom * (deltaY > 0 ? 0.92 : 1.08);
-                camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
-              }}
               style={{ width: "100%", height: 400, display: "block", cursor: "grab", touchAction: "none" }}
             />
           </div>

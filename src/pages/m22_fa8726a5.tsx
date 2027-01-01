@@ -458,8 +458,14 @@ export default function SinglePlateClutchPage() {
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let lastUiSync = 0;
 
     const frame = (now: number) => {
+      if (document.hidden) {
+        lastTs = now;
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       const st = stateRef.current;
@@ -471,7 +477,10 @@ export default function SinglePlateClutchPage() {
         const wave = 0.5 - 0.5 * Math.cos(spinRef.current.demoT * Math.PI);
         // 在两端略作停留，便于看清接合与分离状态
         curPedal = Math.max(0, Math.min(100, (wave * 1.18 - 0.09) * 100));
-        setPedalPct(curPedal);
+        if (now - lastUiSync >= 90) {
+          lastUiSync = now;
+          setPedalPct(curPedal);
+        }
       }
 
       const curPhys = solveClutchPhysics(curPedal, st.rpmIn, st.mu, st.loadNm);

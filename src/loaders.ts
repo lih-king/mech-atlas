@@ -29,12 +29,27 @@ const importers: Record<number, () => Promise<PageModule>> = {
 };
 
 const cache = new Map<number, LazyExoticComponent<ComponentType>>();
+const preloaded = new Set<number>();
 
 export function lazyPage(num: number) {
   const hit = cache.get(num);
   if (hit) return hit;
   const load = importers[num];
-  const page = lazy(load);
+  const page = lazy(load ?? (() => Promise.reject(new Error(`未找到第 ${num} 讲`))));
   cache.set(num, page);
   return page;
+}
+
+export function invalidateLazyPage(num: number) {
+  cache.delete(num);
+  preloaded.delete(num);
+}
+
+export function preloadPage(num: number) {
+  const load = importers[num];
+  if (!load || preloaded.has(num)) return;
+  preloaded.add(num);
+  load().catch(() => {
+    preloaded.delete(num);
+  });
 }

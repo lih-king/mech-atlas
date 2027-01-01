@@ -608,19 +608,29 @@ export default function RackAndPinionSteeringPage() {
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let lastUiSync = 0;
 
     const drawScene = (now: number) => {
+      if (document.hidden) {
+        lastTs = now;
+        rafId = requestAnimationFrame(drawScene);
+        return;
+      }
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       const st = stateRef.current;
 
       // 自动往复转向演示（柔和正弦扫掠）
+      let curSteerDeg = st.steerDeg;
       if (st.autoPlay) {
         animPhaseRef.current += dt * 1.15 * st.speedMul;
         const rMm = (st.modMm * st.teethZ) / 2;
         const maxDeg = Math.min(165, Math.floor((CHASSIS.maxStrokeMm / rMm) * RAD));
-        const nextDeg = Math.sin(animPhaseRef.current) * maxDeg * 0.92;
-        setSteerDeg(nextDeg);
+        curSteerDeg = Math.sin(animPhaseRef.current) * maxDeg * 0.92;
+        if (now - lastUiSync >= 90) {
+          lastUiSync = now;
+          setSteerDeg(curSteerDeg);
+        }
       }
 
       // 阻尼相机惯性与平滑插值
@@ -658,7 +668,7 @@ export default function RackAndPinionSteeringPage() {
             rect.width,
             rect.height,
             camRef.current,
-            solveKinematics(st.modMm, st.teethZ, st.steerDeg),
+            solveKinematics(st.modMm, st.teethZ, curSteerDeg),
             st.modMm,
             st.teethZ,
             st.cutaway,

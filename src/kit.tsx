@@ -19,7 +19,7 @@ const THEME = {
   text: {
     primary: "#1c2834",
     secondary: "#4b5b6a",
-    tertiary: "#6b7c8a",
+    tertiary: "#526372",
     danger: "#b42318",
     success: "#0f7a4a",
     accent: "#1d4e89",
@@ -69,6 +69,40 @@ const THEME = {
 
 export function useGrokTheme() {
   return THEME;
+}
+
+export function useCanvasWheel(
+  ref: React.RefObject<HTMLCanvasElement | null>,
+  onWheel: (e: WheelEvent) => void,
+) {
+  const handlerRef = React.useRef(onWheel);
+  handlerRef.current = onWheel;
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const listener = (e: WheelEvent) => handlerRef.current(e);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [ref]);
+}
+
+export function useCanvasResize(ref: React.RefObject<HTMLElement | null>): number {
+  const [rev, setRev] = React.useState(0);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let rafId = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => setRev((v) => v + 1));
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [ref]);
+  return rev;
 }
 
 type Tone = "info" | "success" | "warning" | "danger" | "neutral" | string;
@@ -192,7 +226,7 @@ export function Segmented<T extends string = string>({
   onChange?: (v: any) => void;
 }) {
   return (
-    <div className="gk-seg" role="tablist">
+    <div className="gk-seg" role="group">
       {(options ?? []).map((opt) => {
         const v = (typeof opt === "string" ? opt : opt.value) as T;
         const label = typeof opt === "string" ? opt : opt.label;
@@ -201,8 +235,7 @@ export function Segmented<T extends string = string>({
           <button
             key={String(v)}
             type="button"
-            role="tab"
-            aria-selected={active}
+            aria-pressed={active}
             data-seg={String(v)}
             className={`gk-seg-btn${active ? " is-active" : ""}`}
             onClick={() => onChange?.(v as T)}
@@ -240,7 +273,15 @@ export function Toggle({
   );
 }
 
-function ButtonIcon({ name }: { name?: string }) {
+function ButtonIcon({ name, isPause }: { name?: string; isPause?: boolean }) {
+  if (name === "play" && isPause) {
+    return (
+      <svg className="gk-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="3.5" y="3" width="3.2" height="10" rx="0.8" fill="currentColor" />
+        <rect x="9.3" y="3" width="3.2" height="10" rx="0.8" fill="currentColor" />
+      </svg>
+    );
+  }
   if (name === "play") {
     return (
       <svg className="gk-btn-icon" viewBox="0 0 16 16" aria-hidden="true">
@@ -281,9 +322,23 @@ export function Button({
   children?: ReactNode;
 }) {
   const kind = variant === "primary" ? "primary" : variant === "quiet" ? "quiet" : "default";
+  const labelText = typeof label === "string" ? label : "";
+  const isPause = icon === "play" && labelText.startsWith("暂停");
+  const dataAction =
+    icon === "play"
+      ? "play-toggle"
+      : /复位视角|重置/.test(labelText)
+        ? "reset-view"
+        : undefined;
   return (
-    <button type="button" className={`gk-btn gk-btn-${kind}`} onClick={onClick} disabled={disabled}>
-      <ButtonIcon name={icon} />
+    <button
+      type="button"
+      className={`gk-btn gk-btn-${kind}`}
+      data-action={dataAction}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <ButtonIcon name={icon} isPause={isPause} />
       {label ?? children}
     </button>
   );
@@ -577,24 +632,35 @@ export function LineChart({
 
   const W = 640;
   const H = 248;
-  const padL = 46;
-  const padR = 16;
+  const fmt = (v: number) => (format ? format(v) : `${Number(v.toFixed(2))}${unit ?? ""}`);
+  const ticks = 4;
+  const yTicks = Array.from({ length: ticks + 1 }, (_, i) => yMin + ((yMax - yMin) * i) / ticks);
+  const maxChars = Math.max(...yTicks.map((tv) => fmt(tv).length), 1);
+  const padL = Math.max(54, Math.ceil(maxChars * 7.2) + 16);
+  const padR = 24;
   const padT = 18;
   const padB = 36;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const xAt = (i: number) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
   const yAt = (v: number) => padT + (1 - (v - yMin) / (yMax - yMin)) * plotH;
-  const fmt = (v: number) => (format ? format(v) : `${Number(v.toFixed(2))}${unit ?? ""}`);
   const colors = THEME.dataviz.categorical;
   const primaryName = labels?.[0] ?? "数值";
-  const ticks = 4;
-  const yTicks = Array.from({ length: ticks + 1 }, (_, i) => yMin + ((yMax - yMin) * i) / ticks);
 
-  const pathOf = (values: number[]) =>
-    values
-      .map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`)
-      .join(" ");
+  const pathOf = (values: number[]) => {
+    let d = "";
+    let open = false;
+    for (let i = 0; i < values.length; i += 1) {
+      const v = values[i];
+      if (!Number.isFinite(v)) {
+        open = false;
+        continue;
+      }
+      d += `${open ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)} `;
+      open = true;
+    }
+    return d.trim();
+  };
 
   const xLabelIdx = n <= 8 ? primary.map((_, i) => i) : [0, Math.floor((n - 1) / 2), n - 1];
 
@@ -614,7 +680,7 @@ export function LineChart({
         })}
         {(annotations ?? []).map((ann, i) => {
           const yVal = ann.at === "zero" ? 0 : typeof ann.value === "number" ? ann.value : typeof ann.at === "number" ? ann.at : null;
-          if (yVal == null || yVal < yMin || yVal > yMax) return null;
+          if (yVal == null || !Number.isFinite(yVal) || yVal < yMin || yVal > yMax) return null;
           const y = yAt(yVal);
           return (
             <g key={`a${i}`}>

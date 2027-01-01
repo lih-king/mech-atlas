@@ -1044,12 +1044,16 @@ function ToolViewport(props: Omit<SceneOpts, "time"> & { onCam: (c: Cam) => void
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    const ro = new ResizeObserver(() => {
-      const w = wrap.clientWidth;
-      setSize({ w: Math.max(240, w), h: props.height });
-    });
+    const measure = () => {
+      const cv = ref.current;
+      const w = Math.max(240, cv ? cv.clientWidth : wrap.clientWidth);
+      const h = Math.max(200, cv && cv.clientHeight > 0 ? cv.clientHeight : props.height);
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(wrap);
-    setSize({ w: Math.max(240, wrap.clientWidth), h: props.height });
+    if (ref.current) ro.observe(ref.current);
+    measure();
     return () => ro.disconnect();
   }, [props.height]);
 
@@ -1077,8 +1081,10 @@ function ToolViewport(props: Omit<SceneOpts, "time"> & { onCam: (c: Cam) => void
     const loop = (now: number): void => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      timeRef.current += dt;
-      drawRef.current();
+      if (!document.hidden) {
+        timeRef.current += dt;
+        drawRef.current();
+      }
       id = requestAnimationFrame(loop);
     };
     id = requestAnimationFrame(loop);
@@ -1366,6 +1372,7 @@ export default function App() {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {([["iso", "3D 立体"], ["pr", "基面 Pr (俯视)"], ["po", "正交平面 Po (剖面)"], ["ps", "切削平面 Ps (A 向)"]] as [ViewId, string][]).map(([id, label]) => (
             <button
+              type="button"
               key={id}
               onClick={() => setViewPreset(id)}
               style={{ padding: "9px 12px", borderRadius: 8, fontSize: 14, cursor: "pointer", border: "1px solid " + (view === id ? theme.text.primary : theme.border.default), background: view === id ? theme.text.primary : "transparent", color: view === id ? theme.bg.base : theme.text.primary }}

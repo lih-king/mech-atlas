@@ -1,7 +1,7 @@
 :root {
   --gk-ink: #1c2834;
   --gk-muted: #4b5b6a;
-  --gk-faint: #6b7c8a;
+  --gk-faint: #526372;
   --gk-line: #c9d3dc;
   --gk-line-soft: #e2e8ee;
   --gk-paper: #ffffff;
@@ -72,6 +72,12 @@
   color: inherit;
   cursor: pointer;
   text-align: left;
+  border-radius: 6px;
+}
+
+.gk-section-toggle:focus-visible {
+  outline: 2px solid var(--gk-accent);
+  outline-offset: 2px;
 }
 
 .gk-caret {
@@ -146,7 +152,6 @@
 
 .gk-seg-btn:focus-visible,
 .gk-btn:focus-visible,
-.gk-toggle:focus-within,
 .gk-select select:focus-visible,
 .gk-slider input:focus-visible {
   outline: 2px solid var(--gk-accent);
@@ -164,6 +169,7 @@
 }
 
 .gk-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -216,7 +222,7 @@
 }
 
 .gk-toggle input:focus-visible + .gk-toggle-ui {
-  outline: 2px solid #93b4d4;
+  outline: 2px solid var(--gk-accent);
   outline-offset: 2px;
 }
 
@@ -491,7 +497,7 @@ input[type="range"] {
 }
 
 .gk-chart-tick {
-  fill: #6b7c8a;
+  fill: var(--gk-faint);
   font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

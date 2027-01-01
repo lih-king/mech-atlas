@@ -15,6 +15,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasResize,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
@@ -410,6 +412,13 @@ export default function TimingBeltLab() {
   }, [z1, z2, rpm1, torqueNm, tensionerPress, loop]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasResizeRev = useCanvasResize(canvasRef);
+
+  useCanvasWheel(canvasRef, (e) => {
+    e.preventDefault();
+    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
+    camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
+  });
   const camRef = useRef({
     yaw: -22,
     pitch: 22,
@@ -916,7 +925,7 @@ export default function TimingBeltLab() {
     }
 
     ctx.restore();
-  }, [sRun, loop, pulley1Outline, pulley2Outline, z1, z2, metrics, showLabels, pureMode, theme, viewHud]);
+  }, [sRun, loop, pulley1Outline, pulley2Outline, z1, z2, metrics, showLabels, pureMode, theme, viewHud, canvasResizeRev]);
 
   const setViewPreset = (yaw: number, pitch: number, zoom = 1) => {
     camRef.current.targetYaw = yaw;
@@ -1069,12 +1078,6 @@ export default function TimingBeltLab() {
               camRef.current.dragging = false;
             }}
             onDoubleClick={() => setViewPreset(-22, 22, 1)}
-            onWheel={(e: SyntheticEvent<HTMLCanvasElement>) => {
-              e.preventDefault();
-              const deltaY = (e.nativeEvent as globalThis.WheelEvent).deltaY;
-              const next = camRef.current.targetZoom * (deltaY > 0 ? 0.92 : 1.08);
-              camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
-            }}
             style={{
               width: "100%",
               height: pureMode ? 520 : 440,

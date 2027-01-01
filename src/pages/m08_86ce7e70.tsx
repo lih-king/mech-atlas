@@ -17,6 +17,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasResize,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
@@ -313,6 +315,14 @@ export default function GenevaMechanismLab() {
   const canvas3DRef = useRef<HTMLCanvasElement | null>(null);
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingChartRef = useRef<boolean>(false);
+  const canvas3DResizeRev = useCanvasResize(canvas3DRef);
+  const chartResizeRev = useCanvasResize(chartCanvasRef);
+
+  useCanvasWheel(canvas3DRef, (e) => {
+    e.preventDefault();
+    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
+    camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
+  });
 
   // 顺滑 3D 阻尼相机状态（放进 ref 保证 60fps 丝滑无抖动）
   const camRef = useRef({
@@ -758,7 +768,7 @@ export default function GenevaMechanismLab() {
     ctx.restore();
 
     ctx.restore();
-  }, [totalPhi1Deg, wheelAngleRad, wheelOutline, crescentOutline, geom, current, z, showLabels, theme, viewHud]);
+  }, [totalPhi1Deg, wheelAngleRad, wheelOutline, crescentOutline, geom, current, z, showLabels, theme, viewHud, canvas3DResizeRev]);
 
   // 绘制联动运动曲线（槽轮转角 φ₂ / 角速度 ω₂ / 角加速度 α₂）
   useEffect(() => {
@@ -950,7 +960,7 @@ export default function GenevaMechanismLab() {
     ctx.textAlign = "left";
 
     ctx.restore();
-  }, [current, params, geom, stats, theme]);
+  }, [current, params, geom, stats, theme, chartResizeRev]);
 
   const scrubChart = (e: PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1114,12 +1124,6 @@ export default function GenevaMechanismLab() {
                 camRef.current.dragging = false;
               }}
               onDoubleClick={() => setViewPreset(-26, 24, 1)}
-              onWheel={(e: SyntheticEvent<HTMLCanvasElement>) => {
-                e.preventDefault();
-                const deltaY = (e.nativeEvent as globalThis.WheelEvent).deltaY;
-                const next = camRef.current.targetZoom * (deltaY > 0 ? 0.92 : 1.08);
-                camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
-              }}
               style={{ width: "100%", height: 400, display: "block", cursor: "grab", touchAction: "none" }}
             />
           </div>

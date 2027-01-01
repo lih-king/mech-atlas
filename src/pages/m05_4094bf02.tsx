@@ -538,17 +538,25 @@ export default function App() {
 
     const resize = () => {
       const w = Math.max(280, wrap.clientWidth);
-      const h = Math.round(Math.min(560, Math.max(340, w * 0.78)));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const desiredH = Math.round(Math.min(560, Math.max(340, w * 0.78)));
       canvas.style.width = w + "px";
-      canvas.style.height = h + "px";
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+      canvas.style.height = desiredH + "px";
+      const rect = canvas.getBoundingClientRect();
+      const actualW = Math.max(280, Math.round(rect.width || w));
+      const actualH = Math.max(200, Math.round(rect.height || desiredH));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const pw = Math.round(actualW * dpr);
+      const ph = Math.round(actualH * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
+    ro.observe(canvas);
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -617,6 +625,11 @@ export default function App() {
     canvas.addEventListener("dblclick", onDbl);
 
     const draw = (now: number) => {
+      if (document.hidden) {
+        last = now;
+        raf = requestAnimationFrame(draw);
+        return;
+      }
       const dt = Math.min(40, now - last);
       last = now;
       const st = stateRef.current;

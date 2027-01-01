@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
@@ -349,10 +350,17 @@ export default function App() {
     camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.6, 2.2);
   }, []);
 
+  useCanvasWheel(canvasRef, handleWheel);
+
   useEffect(() => {
     let rafId = 0;
 
     const render = (now: number) => {
+      if (document.hidden) {
+        animRef.current.lastTime = now;
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const canvas = canvasRef.current;
       if (!canvas) {
         rafId = requestAnimationFrame(render);
@@ -1002,7 +1010,6 @@ export default function App() {
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              onWheel={handleWheel}
               style={{
                 width: "100%",
                 height: "100%",

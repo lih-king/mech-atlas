@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasResize,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
@@ -313,6 +314,8 @@ export default function CamMechanismLab() {
 
   const camCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const camResizeRev = useCanvasResize(camCanvasRef);
+  const chartResizeRev = useCanvasResize(chartCanvasRef);
   const draggingChartRef = useRef<boolean>(false);
   const draggingCamRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
@@ -805,7 +808,7 @@ export default function CamMechanismLab() {
     ctx.restore();
 
     ctx.restore();
-  }, [phiDeg, params, current, stats, theme, yawDeg, pitchDeg]);
+  }, [phiDeg, params, current, stats, theme, yawDeg, pitchDeg, camResizeRev]);
 
   // 绘制联动 s-v-a 三联运动曲线
   useEffect(() => {
@@ -1028,7 +1031,7 @@ export default function CamMechanismLab() {
     ctx.textAlign = "left";
 
     ctx.restore();
-  }, [phiDeg, params, current, stats, theme, phiFarDwellDeg, phiReturnDeg, phiNearDwellDeg]);
+  }, [phiDeg, params, current, stats, theme, phiFarDwellDeg, phiReturnDeg, phiNearDwellDeg, chartResizeRev]);
 
   const scrubFromPointer = (e: PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

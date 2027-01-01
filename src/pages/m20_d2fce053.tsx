@@ -14,6 +14,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasResize,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
@@ -110,6 +112,13 @@ export default function OldhamCouplingLab() {
   const canvas3DRef = useRef<HTMLCanvasElement | null>(null);
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingChartRef = useRef<boolean>(false);
+  const canvas3DResizeRev = useCanvasResize(canvas3DRef);
+
+  useCanvasWheel(canvas3DRef, (e) => {
+    e.preventDefault();
+    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
+    camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
+  });
 
   // 3D 阻尼相机 + 爆炸视图平滑插值
   const camRef = useRef({
@@ -625,7 +634,7 @@ export default function OldhamCouplingLab() {
     }
 
     ctx.restore();
-  }, [thetaDeg, eccentricity, omega, kin, showLabels, pureMode, theme, viewHud]);
+  }, [thetaDeg, eccentricity, omega, kin, showLabels, pureMode, theme, viewHud, canvas3DResizeRev]);
 
   // 绘制联动曲线：等角速度验证 + 正交榫槽滑动位移 s1/s2 + 相对滑速 vs1/vs2
   useEffect(() => {
@@ -813,7 +822,7 @@ export default function OldhamCouplingLab() {
     ctx.textAlign = "left";
 
     ctx.restore();
-  }, [thetaDeg, eccentricity, omega, kin, theme]);
+  }, [thetaDeg, eccentricity, omega, kin, theme, pureMode, canvas3DResizeRev]);
 
   const scrubChart = (e: PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -974,12 +983,6 @@ export default function OldhamCouplingLab() {
                 camRef.current.dragging = false;
               }}
               onDoubleClick={() => setViewPreset(-36, 20, 1)}
-              onWheel={(e: SyntheticEvent<HTMLCanvasElement>) => {
-                e.preventDefault();
-                const deltaY = (e.nativeEvent as globalThis.WheelEvent).deltaY;
-                const next = camRef.current.targetZoom * (deltaY > 0 ? 0.92 : 1.08);
-                camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
-              }}
               style={{
                 width: "100%",
                 height: pureMode ? 500 : 410,

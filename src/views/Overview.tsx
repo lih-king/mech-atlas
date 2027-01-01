@@ -1,18 +1,67 @@
+import { useEffect, useMemo, useRef } from "react";
 import { CATEGORIES, CATEGORY_TONE, MECHANISMS, matchesQuery, padNum, type Mechanism } from "../catalog";
-import { navigate } from "../routing";
+import { preloadPage } from "../loaders";
+import { hrefFor } from "../routing";
 
 type Props = {
   query: string;
   category: string;
+  visited: ReadonlySet<number>;
   onQuery: (value: string) => void;
   onCategory: (value: string) => void;
 };
 
-export function Overview({ query, category, onQuery, onCategory }: Props) {
-  const filtered = MECHANISMS.filter((item) => {
-    if (category !== "全部" && item.category !== category) return false;
-    return matchesQuery(item, query);
-  });
+export function Overview({ query, category, visited, onQuery, onCategory }: Props) {
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of MECHANISMS) {
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+    return counts;
+  }, []);
+
+  const filtered = useMemo(
+    () =>
+      MECHANISMS.filter((item) => {
+        if (category !== "全部" && item.category !== category) return false;
+        return matchesQuery(item, query);
+      }),
+    [category, query],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const inEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!target?.isContentEditable;
+
+      if (e.key === "/" && !inEditable) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (e.key === "Escape" && document.activeElement === searchInputRef.current) {
+        e.preventDefault();
+        if (query) {
+          onQuery("");
+        }
+        searchInputRef.current?.blur();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [query, onQuery]);
+
+  const resetFilters = () => {
+    onQuery("");
+    onCategory("全部");
+  };
 
   return (
     <div className="overview">
@@ -28,44 +77,53 @@ export function Overview({ query, category, onQuery, onCategory }: Props) {
         <label className="search-field">
           <span className="sr-only">搜索机构</span>
           <input
+            ref={searchInputRef}
             type="search"
             value={query}
             onChange={(e) => onQuery(e.target.value)}
-            placeholder="搜索编号、名称、原理或应用，如汽车、数控、自锁"
+            placeholder="搜索编号、名称、原理、英文词或应用（按 / 聚焦），如 齿轮 自锁、geneva"
           />
         </label>
-        <div className="chip-row" role="tablist" aria-label="按类别筛选">
+        <div className="chip-row" role="group" aria-label="按类别筛选">
           <CategoryChip
-            label={`全部 (${MECHANISMS.length})`}
+            label="全部"
+            count={MECHANISMS.length}
             active={category === "全部"}
             onClick={() => onCategory("全部")}
           />
-          {CATEGORIES.map((name) => {
-            const count = MECHANISMS.filter((item) => item.category === name).length;
-            return (
-              <CategoryChip
-                key={name}
-                label={`${name}`}
-                count={count}
-                active={category === name}
-                tone={CATEGORY_TONE[name]}
-                onClick={() => onCategory(name)}
-              />
-            );
-          })}
+          {CATEGORIES.map((name) => (
+            <CategoryChip
+              key={name}
+              label={name}
+              count={categoryCounts[name] ?? 0}
+              active={category === name}
+              tone={CATEGORY_TONE[name]}
+              onClick={() => onCategory(name)}
+            />
+          ))}
         </div>
       </div>
 
-      <p className="result-count">
-        当前显示 {filtered.length} / {MECHANISMS.length} 讲
-      </p>
+      <div className="overview-status">
+        <p className="result-count">
+          当前显示 {filtered.length} / {MECHANISMS.length} 讲
+        </p>
+        <span className="progress-pill">
+          已探索 {visited.size} / {MECHANISMS.length} 讲
+        </span>
+      </div>
 
       {filtered.length === 0 ? (
-        <div className="empty-state">没有匹配的机构。试试更换类别或清空搜索。</div>
+        <div className="empty-state">
+          <p>没有匹配的机构。试试更换类别或清空搜索。</p>
+          <button type="button" className="ghost-btn empty-reset-btn" onClick={resetFilters}>
+            清空筛选
+          </button>
+        </div>
       ) : (
         <div className="card-grid">
           {filtered.map((item) => (
-            <MechanismCard key={item.num} item={item} />
+            <MechanismCard key={item.num} item={item} isVisited={visited.has(item.num)} />
           ))}
         </div>
       )}
@@ -89,8 +147,7 @@ function CategoryChip({
   return (
     <button
       type="button"
-      role="tab"
-      aria-selected={active}
+      aria-pressed={active}
       className={`chip${active ? " is-active" : ""}`}
       style={tone && !active ? { borderColor: tone, color: tone } : undefined}
       onClick={onClick}
@@ -101,12 +158,20 @@ function CategoryChip({
   );
 }
 
-function MechanismCard({ item }: { item: Mechanism }) {
+function MechanismCard({ item, isVisited }: { item: Mechanism; isVisited: boolean }) {
   const tone = CATEGORY_TONE[item.category] ?? "#1d4e89";
   return (
-    <button type="button" className="mech-card" onClick={() => navigate({ view: "detail", num: item.num })}>
+    <a
+      href={hrefFor({ view: "detail", num: item.num })}
+      className={`mech-card${isVisited ? " is-visited" : ""}`}
+      onMouseEnter={() => preloadPage(item.num)}
+      onFocus={() => preloadPage(item.num)}
+    >
       <div className="mech-card-top">
-        <span className="num-badge">#{padNum(item.num)}</span>
+        <span className="mech-card-badges">
+          <span className="num-badge">#{padNum(item.num)}</span>
+          {isVisited ? <span className="visited-dot" title="已浏览" aria-label="已浏览" /> : null}
+        </span>
         <span className="cat-pill" style={{ color: tone, borderColor: tone }}>
           {item.category}
         </span>
@@ -123,6 +188,6 @@ function MechanismCard({ item }: { item: Mechanism }) {
         </div>
       ) : null}
       <span className="card-cta">进入实验台</span>
-    </button>
+    </a>
   );
 }

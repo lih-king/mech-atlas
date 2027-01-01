@@ -15,6 +15,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type CSSProperties,
@@ -95,6 +96,12 @@ export default function App() {
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const theta1Ref = useRef<number>(0);
   const lastTimeRef = useRef<number>(0);
+
+  useCanvasWheel(canvasRef, (e) => {
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 0.92 : 1.08;
+    camRef.current.targetZoom = Math.max(0.65, Math.min(2.4, camRef.current.targetZoom * factor));
+  });
 
   const camRef = useRef({
     yaw: VIEW_PRESETS.iso.yaw,
@@ -232,6 +239,11 @@ export default function App() {
     };
 
     const draw = (now: number) => {
+      if (document.hidden) {
+        lastTimeRef.current = now;
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
       const dt = lastTimeRef.current ? Math.min(0.05, (now - lastTimeRef.current) / 1000) : 0.016;
       lastTimeRef.current = now;
 
@@ -772,11 +784,6 @@ export default function App() {
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onDoubleClick={() => applyView("iso")}
-            onWheel={(e) => {
-              e.preventDefault();
-              const factor = e.deltaY > 0 ? 0.92 : 1.08;
-              camRef.current.targetZoom = Math.max(0.65, Math.min(2.4, camRef.current.targetZoom * factor));
-            }}
             style={{ width: "100%", height: "100%", display: "block", cursor: dragging ? "grabbing" : "grab" }}
           />
         </div>
