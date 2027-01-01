@@ -13,6 +13,10 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  fillAndSealFace,
+  useCanvasResize,
+  useCanvasWheel,
   useEffect,
   useGrokTheme,
   useMemo,
@@ -658,6 +662,14 @@ export default function App() {
     handleSelectCameraView("iso");
   };
 
+  const canvasResizeRev = useCanvasResize(canvasRef);
+  useCanvasWheel(canvasRef, (ev) => {
+    ev.preventDefault();
+    const factor = ev.deltaY > 0 ? 0.92 : 1.08;
+    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.65, 2.0);
+    setCamTick((t) => (t + 1) % 100000);
+  });
+
   const nearDeadCenterLabel = useMemo(() => {
     if (!analysis.valid) return null;
     if (angularDiffDeg(phiDeg, analysis.phiTdcDeg) <= 2.5) return "右止点 TDC（拉直死点）";
@@ -677,8 +689,8 @@ export default function App() {
     if (!ctx) return;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssW = 760;
-    const cssH = 440;
+    const cssW = Math.max(300, Math.round(canvas.clientWidth || 760));
+    const cssH = Math.max(260, Math.round(canvas.clientHeight || 430));
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -688,16 +700,7 @@ export default function App() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const isDark = theme.kind === "dark";
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-    if (isDark) {
-      bgGrad.addColorStop(0, "#101622");
-      bgGrad.addColorStop(1, "#090D15");
-    } else {
-      bgGrad.addColorStop(0, "#F8FAFC");
-      bgGrad.addColorStop(1, "#E8EEF5");
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, cssW, cssH);
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
 
     // 场景包围盒
     const minX = -r - 36;
@@ -786,13 +789,7 @@ export default function App() {
           else ctx.lineTo(pt.x, pt.y);
         });
         ctx.closePath();
-        ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${face.alpha ?? 1})`;
-        ctx.fill();
-        if (face.strokeColor) {
-          ctx.strokeStyle = face.strokeColor;
-          ctx.lineWidth = 0.75;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, `rgb(${cr}, ${cg}, ${cb})`, face.strokeColor, 0.75, face.alpha ?? 1);
       }
     };
 
@@ -1292,6 +1289,7 @@ export default function App() {
     e,
     phiDeg,
     camTick,
+    canvasResizeRev,
     currentPose,
     analysis,
     conrodTrace,
@@ -1409,8 +1407,7 @@ export default function App() {
             onDoubleClick={handleDoubleClick}
             style={{
               width: "100%",
-              height: "auto",
-              aspectRatio: "760 / 440",
+              height: 430,
               display: "block",
               cursor: "grab",
               touchAction: "none",
@@ -1497,8 +1494,9 @@ export default function App() {
           <Toggle label="显示当前传动角 γ" value={showGamma} onChange={setShowGamma} />
           <Toggle label="显示曲柄圆与连杆轨迹" value={showTraces} onChange={setShowTraces} />
         </div>
+      </Section>
 
-        {/* 参数滑块 */}
+      <Section heading="机构尺寸与驱动角调节">
         <Grid columns={2} plain>
           {renderSlider("曲柄半径 r", r, 20, 95, "mm", setR, colorCrank)}
           {renderSlider("连杆长度 L", L, 75, 230, "mm", setL, colorRod)}

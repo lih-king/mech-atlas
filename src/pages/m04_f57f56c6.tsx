@@ -16,10 +16,12 @@ import {
   useRef,
   useState,
   useCanvasResize,
+  useCanvasWheel,
   useGrokTheme,
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
 
 type MotionLaw = "constant_velocity" | "constant_accel" | "harmonic";
 
@@ -291,6 +293,7 @@ export default function CamMechanismLab() {
   // 3D 交互相机：默认轴测立体视角
   const [yawDeg, setYawDeg] = useState<number>(-32);
   const [pitchDeg, setPitchDeg] = useState<number>(18);
+  const [camZoom, setCamZoom] = useState<number>(1);
 
   const phiFarDwellDeg = 50;
   const phiReturnDeg = Math.min(120, Math.max(60, 360 - phiRiseDeg - phiFarDwellDeg - 40));
@@ -316,6 +319,10 @@ export default function CamMechanismLab() {
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const camResizeRev = useCanvasResize(camCanvasRef);
   const chartResizeRev = useCanvasResize(chartCanvasRef);
+  useCanvasWheel(camCanvasRef, (e) => {
+    e.preventDefault();
+    setCamZoom((prev) => Math.max(0.65, Math.min(1.85, prev * (e.deltaY > 0 ? 0.92 : 1.08))));
+  });
   const draggingChartRef = useRef<boolean>(false);
   const draggingCamRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
@@ -356,9 +363,8 @@ export default function CamMechanismLab() {
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssW, cssH);
-
     const isDark = theme.kind === "dark";
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
     const yellow = theme.dataviz.categorical[1];
     const cyan = theme.dataviz.categorical[2];
     const danger = theme.dataviz.negative;
@@ -372,7 +378,7 @@ export default function CamMechanismLab() {
     const sinP = Math.sin(pitch);
 
     const maxR = params.r0 + params.h;
-    const worldScale = Math.min((cssW * 0.34) / maxR, (cssH * 0.255) / maxR);
+    const worldScale = Math.min((cssW * 0.34) / maxR, (cssH * 0.255) / maxR) * camZoom;
     const cx = cssW * 0.5;
     const cy = cssH * 0.62;
     const cameraDist = 560;
@@ -687,12 +693,7 @@ export default function CamMechanismLab() {
       }
       ctx.closePath();
       ctx.fillStyle = f.fill;
-      ctx.fill();
-      if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.lineWidth ?? 0.8;
-        ctx.stroke();
-      }
+      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
     }
 
     // 7. 3D 空间中的工程标注层（贴于凸轮前表面 z = camHalfT + 1.5）
@@ -804,11 +805,15 @@ export default function CamMechanismLab() {
 
     ctx.fillStyle = theme.text.tertiary;
     ctx.font = `500 11px ${theme.font.family}`;
-    ctx.fillText(`拖动画面可 360° 旋转视角 (${yawDeg.toFixed(0)}°, ${pitchDeg.toFixed(0)}°)`, 14, cssH - 12);
+    ctx.fillText(
+      `拖动旋转 · 滚轮缩放 · 双击复位 (${yawDeg.toFixed(0)}°, ${pitchDeg.toFixed(0)}°, ${camZoom.toFixed(2)}×)`,
+      14,
+      cssH - 12
+    );
     ctx.restore();
 
     ctx.restore();
-  }, [phiDeg, params, current, stats, theme, yawDeg, pitchDeg, camResizeRev]);
+  }, [phiDeg, params, current, stats, theme, yawDeg, pitchDeg, camZoom, camResizeRev]);
 
   // 绘制联动 s-v-a 三联运动曲线
   useEffect(() => {
@@ -1066,10 +1071,97 @@ export default function CamMechanismLab() {
       width="wide"
       lang="zh-Hans"
     >
+      <Section
+        heading="3D 实体盘形凸轮与滚子从动件"
+        actions={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <Button
+              label={playing ? "暂停运转" : "继续运转"}
+              variant="primary"
+              icon="play"
+              onClick={() => setPlaying((v) => !v)}
+            />
+            <Button
+              label="3D 轴测"
+              variant="quiet"
+              onClick={() => {
+                setYawDeg(-32);
+                setPitchDeg(18);
+                setCamZoom(1);
+              }}
+            />
+            <Button
+              label="正视 2D"
+              variant="quiet"
+              onClick={() => {
+                setYawDeg(0);
+                setPitchDeg(0);
+                setCamZoom(1);
+              }}
+            />
+            <Button
+              label="归零 0°"
+              variant="quiet"
+              icon="refresh"
+              onClick={() => {
+                setPlaying(false);
+                setPhiDeg(0);
+              }}
+            />
+          </div>
+        }
+      >
+        <div style={{ marginBottom: 12 }}>
+          <Segmented<MotionLaw>
+            value={law}
+            onChange={(val: MotionLaw) => setLaw(val)}
+            options={[
+              { value: "constant_velocity", label: LAW_LABELS.constant_velocity },
+              { value: "constant_accel", label: LAW_LABELS.constant_accel },
+              { value: "harmonic", label: LAW_LABELS.harmonic },
+            ]}
+          />
+        </div>
+
+        <div
+          style={{
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            overflow: "hidden",
+          }}
+        >
+          <canvas
+            ref={camCanvasRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              draggingCamRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (!draggingCamRef.current.active) return;
+              const dx = e.clientX - draggingCamRef.current.lastX;
+              const dy = e.clientY - draggingCamRef.current.lastY;
+              draggingCamRef.current.lastX = e.clientX;
+              draggingCamRef.current.lastY = e.clientY;
+              setYawDeg((prev) => prev + dx * 0.55);
+              setPitchDeg((prev) => Math.max(-55, Math.min(55, prev + dy * 0.45)));
+            }}
+            onPointerUp={() => {
+              draggingCamRef.current.active = false;
+            }}
+            onPointerLeave={() => {
+              draggingCamRef.current.active = false;
+            }}
+            onDoubleClick={() => {
+              setYawDeg(-32);
+              setPitchDeg(18);
+              setCamZoom(1);
+            }}
+            style={{ width: "100%", height: 430, display: "block", cursor: "grab", touchAction: "none" }}
+          />
+        </div>
+      </Section>
+
       <Section heading="实时运动与压力角监测">
-        <Text>
-          在左侧 3D 实体模型上直接拖动可自由旋转观察凸轮盘厚度、滚子接触、导套与螺旋复位弹簧的实时伸缩；在右侧曲线上点击或拖动可逐度定位转角。
-        </Text>
         <Metrics
           metrics={[
             {
@@ -1100,140 +1192,37 @@ export default function CamMechanismLab() {
         />
       </Section>
 
-      <Section
-        heading="3D 实体机构仿真与 s-v-a 运动曲线联动"
-        actions={
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button
-              label={playing ? "暂停运转" : "继续运转"}
-              variant="primary"
-              icon="play"
-              onClick={() => setPlaying((v) => !v)}
-            />
-            <Button
-              label="3D 轴测"
-              variant="quiet"
-              onClick={() => {
-                setYawDeg(-32);
-                setPitchDeg(18);
-              }}
-            />
-            <Button
-              label="正视 2D"
-              variant="quiet"
-              onClick={() => {
-                setYawDeg(0);
-                setPitchDeg(0);
-              }}
-            />
-            <Button
-              label="归零 0°"
-              variant="quiet"
-              icon="refresh"
-              onClick={() => {
-                setPlaying(false);
-                setPhiDeg(0);
-              }}
-            />
-          </div>
-        }
-      >
-        <div style={{ marginBottom: 14 }}>
-          <Segmented<MotionLaw>
-            value={law}
-            onChange={(val: MotionLaw) => setLaw(val)}
-            options={[
-              { value: "constant_velocity", label: LAW_LABELS.constant_velocity },
-              { value: "constant_accel", label: LAW_LABELS.constant_accel },
-              { value: "harmonic", label: LAW_LABELS.harmonic },
-            ]}
+      <Section heading="s–v–a 运动线图与参数调节" caption="点击或拖动曲线可逐度定位凸轮转角 φ">
+        <div
+          style={{
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            padding: 12,
+          }}
+        >
+          <canvas
+            ref={chartCanvasRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              draggingChartRef.current = true;
+              scrubFromPointer(e);
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (draggingChartRef.current) scrubFromPointer(e);
+            }}
+            onPointerUp={() => {
+              draggingChartRef.current = false;
+            }}
+            onPointerLeave={() => {
+              draggingChartRef.current = false;
+            }}
+            style={{ width: "100%", height: 340, display: "block", cursor: "ew-resize", touchAction: "none" }}
           />
         </div>
 
-        <Grid columns={2}>
-          <div
-            style={{
-              border: `1px solid ${theme.border.default}`,
-              borderRadius: theme.radius.xl,
-              background: theme.bg.base,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: theme.font.label.fontSize,
-                fontWeight: theme.weight.semibold,
-                color: theme.text.secondary,
-                marginBottom: 6,
-              }}
-            >
-              3D 实体盘形凸轮 + 滚子从动件 + 螺旋弹簧（拖动旋转）
-            </div>
-            <canvas
-              ref={camCanvasRef}
-              onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                draggingCamRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
-              }}
-              onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (!draggingCamRef.current.active) return;
-                const dx = e.clientX - draggingCamRef.current.lastX;
-                const dy = e.clientY - draggingCamRef.current.lastY;
-                draggingCamRef.current.lastX = e.clientX;
-                draggingCamRef.current.lastY = e.clientY;
-                setYawDeg((prev) => prev + dx * 0.55);
-                setPitchDeg((prev) => Math.max(-55, Math.min(55, prev + dy * 0.45)));
-              }}
-              onPointerUp={() => {
-                draggingCamRef.current.active = false;
-              }}
-              onPointerLeave={() => {
-                draggingCamRef.current.active = false;
-              }}
-              style={{ width: "100%", height: 400, display: "block", cursor: "grab", touchAction: "none" }}
-            />
-          </div>
-
-          <div
-            style={{
-              border: `1px solid ${theme.border.default}`,
-              borderRadius: theme.radius.xl,
-              background: theme.bg.base,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: theme.font.label.fontSize,
-                fontWeight: theme.weight.semibold,
-                color: theme.text.secondary,
-                marginBottom: 6,
-              }}
-            >
-              s–v–a 运动线图（点击/拖动定位转角 φ）
-            </div>
-            <canvas
-              ref={chartCanvasRef}
-              onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                draggingChartRef.current = true;
-                scrubFromPointer(e);
-              }}
-              onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (draggingChartRef.current) scrubFromPointer(e);
-              }}
-              onPointerUp={() => {
-                draggingChartRef.current = false;
-              }}
-              onPointerLeave={() => {
-                draggingChartRef.current = false;
-              }}
-              style={{ width: "100%", height: 400, display: "block", cursor: "ew-resize", touchAction: "none" }}
-            />
-          </div>
-        </Grid>
-
         <div
           style={{
-            marginTop: 16,
+            marginTop: 14,
             border: `1px solid ${theme.border.default}`,
             borderRadius: theme.radius.xl,
             background: theme.bg.base,

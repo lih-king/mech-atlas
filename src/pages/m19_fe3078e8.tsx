@@ -11,6 +11,10 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  drawStudioCallout,
+  fillAndSealFace,
+  shadeStudioMetal,
   useEffect,
   useMemo,
   useRef,
@@ -52,21 +56,7 @@ const VIEW_PRESETS: Record<ViewPreset, { yaw: number; pitch: number; zoom: numbe
 };
 
 function shadeRgb(base: [number, number, number], nx: number, ny: number, nz: number, specBoost = 0.38): string {
-  const lx = 0.42;
-  const ly = -0.58;
-  const lz = 0.69;
-  const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
-  const rim = Math.max(0, -nx * 0.4 + ny * 0.3 - nz * 0.35) * 0.22;
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 20) * specBoost;
-  const k = 0.34 + diff * 0.66 + rim;
-  const r = Math.min(255, Math.round(base[0] * k + 255 * spec));
-  const g = Math.min(255, Math.round(base[1] * k + 255 * spec));
-  const b = Math.min(255, Math.round(base[2] * k + 255 * spec));
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(base, nx, ny, nz, specBoost, false);
 }
 
 function faceNormal(p0: Vec3, p1: Vec3, p2: Vec3): Vec3 {
@@ -400,14 +390,10 @@ export default function App() {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, palette.bgTop);
-      bgGrad.addColorStop(1, palette.bgBottom);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      drawStudioBackdrop(ctx, W, H, isDark);
 
-      const span = geom.centerDist + geom.R1 + geom.R2 + 60;
-      const baseScale = (Math.min(W - 44, H - 64) / span) * 1.18 * cam.zoom;
+      const span = geom.centerDist + geom.R1 + geom.R2 + 38;
+      const baseScale = (Math.min(W - 44, H - 56) / span) * 1.42 * cam.zoom;
       const camDist = span * 3.2;
 
       const cosY = Math.cos(cam.yaw);
@@ -505,7 +491,7 @@ export default function App() {
         const hubW = 8.5;
         const shaftW = 15.5;
         const rShaft = Math.min(rHub * 0.52, 7.5);
-        const segs = 14;
+        const segs = 28;
         const hF: Vec3[] = [];
         const hB: Vec3[] = [];
         const sF: Vec3[] = [];
@@ -616,10 +602,10 @@ export default function App() {
         const nx = -uy;
         const ny = ux;
 
-        // 2a. 圆柱滚子（z ∈ [-4.2, +4.2]，卡在链轮凹槽里）
+        // 2a. 高细分光滑圆柱滚子（16 边圆柱，z ∈ [-4.2, +4.2]，卡在链轮凹槽里）
         const rRol = 4.1;
         const zRol = 4.2;
-        const rSegs = 8;
+        const rSegs = 16;
         const rf: Vec3[] = [];
         const rb: Vec3[] = [];
         for (let j = 0; j < rSegs; j += 1) {
@@ -631,28 +617,30 @@ export default function App() {
         const rCB = toView(pA.x, pA.y, -zRol);
         for (let j = 0; j < rSegs; j += 1) {
           const next = (j + 1) % rSegs;
-          pushDoubleSidedQuad([rb[j], rf[j], rf[next], rb[next]], rollerRgb, 0.48);
-          pushDoubleSidedQuad([rCF, rf[j], rf[next], rCF], rollerRgb, 0.32);
-          pushDoubleSidedQuad([rCB, rb[next], rb[j], rCB], rollerRgb, 0.32);
+          pushDoubleSidedQuad([rb[j], rf[j], rf[next], rb[next]], rollerRgb, 0.52);
+          pushDoubleSidedQuad([rCF, rf[j], rf[next], rCF], rollerRgb, 0.34);
+          pushDoubleSidedQuad([rCB, rb[next], rb[j], rCB], rollerRgb, 0.34);
         }
 
-        // 2b. 实心圆柱销轴（贯穿内外链板 z ∈ [-9.4, +9.4]，含侧壁与红宝石端面）
-        const rPin = 2.0;
+        // 2b. 真圆柱销轴（12 边圆柱贯穿内外链板 z ∈ [-9.4, +9.4]，告别方形销钉！）
+        const rPin = 2.05;
         const zPin = 9.4;
-        const pF0 = toView(pA.x - rPin, pA.y - rPin, zPin);
-        const pF1 = toView(pA.x + rPin, pA.y - rPin, zPin);
-        const pF2 = toView(pA.x + rPin, pA.y + rPin, zPin);
-        const pF3 = toView(pA.x - rPin, pA.y + rPin, zPin);
-        const pB0 = toView(pA.x - rPin, pA.y - rPin, -zPin);
-        const pB1 = toView(pA.x + rPin, pA.y - rPin, -zPin);
-        const pB2 = toView(pA.x + rPin, pA.y + rPin, -zPin);
-        const pB3 = toView(pA.x - rPin, pA.y + rPin, -zPin);
-        pushDoubleSidedQuad([pF0, pF1, pF2, pF3], pinRgb, 0.5);
-        pushDoubleSidedQuad([pB0, pB3, pB2, pB1], pinRgb, 0.5);
-        pushDoubleSidedQuad([pB0, pF0, pF1, pB1], pinRgb, 0.4);
-        pushDoubleSidedQuad([pB1, pF1, pF2, pB2], pinRgb, 0.4);
-        pushDoubleSidedQuad([pB2, pF2, pF3, pB3], pinRgb, 0.4);
-        pushDoubleSidedQuad([pB3, pF3, pF0, pB0], pinRgb, 0.4);
+        const pSegs = 12;
+        const pfRing: Vec3[] = [];
+        const pbRing: Vec3[] = [];
+        for (let j = 0; j < pSegs; j += 1) {
+          const a = (j / pSegs) * Math.PI * 2;
+          pfRing.push(toView(pA.x + rPin * Math.cos(a), pA.y + rPin * Math.sin(a), zPin));
+          pbRing.push(toView(pA.x + rPin * Math.cos(a), pA.y + rPin * Math.sin(a), -zPin));
+        }
+        const pCF = toView(pA.x, pA.y, zPin);
+        const pCB = toView(pA.x, pA.y, -zPin);
+        for (let j = 0; j < pSegs; j += 1) {
+          const next = (j + 1) % pSegs;
+          pushDoubleSidedQuad([pbRing[j], pfRing[j], pfRing[next], pbRing[next]], pinRgb, 0.45);
+          pushDoubleSidedQuad([pCF, pfRing[j], pfRing[next], pCF], pinRgb, 0.55);
+          pushDoubleSidedQuad([pCB, pbRing[next], pbRing[j], pCB], pinRgb, 0.55);
+        }
 
         // 2c. 交替内外链板（严格 Z 分层：内链板 ±[4.6, 6.4]，外链板 ±[6.7, 8.6]，绝对不与链轮 ±3.0 穿模！）
         const isOuter = i % 2 === 0;
@@ -691,7 +679,7 @@ export default function App() {
         }
       }
 
-      // 画家算法由远到近绘制所有 3D 面片
+      // 画家算法由远到近绘制所有 3D 面片（带亚像素无缝封边）
       faces.sort((a, b) => a.depth - b.depth);
       for (let i = 0; i < faces.length; i += 1) {
         const f = faces[i];
@@ -702,13 +690,7 @@ export default function App() {
           else ctx.lineTo(pr.sx, pr.sy);
         }
         ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.65;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.65);
       }
 
       // ---------- 3. 多边形效应正 z₁ 边形高亮辅助线 + 可开关 3D 标注 ----------
@@ -729,22 +711,59 @@ export default function App() {
       }
 
       if (!pureMode && showLabels) {
-        const pTight = project(toView(0, -(geom.R1 + geom.R2) * 0.52 - 14, 10));
-        const pSlack = project(toView(0, (geom.R1 + geom.R2) * 0.52 + sagFactor + 16, 10));
-        const pS1 = project(toView(geom.x1, 0, 18));
-        const pS2 = project(toView(geom.x2, 0, 18));
+        const pTight = project(toView(0, -(geom.R1 + geom.R2) * 0.46, 10));
+        const pSlack = project(toView(0, (geom.R1 + geom.R2) * 0.46 + sagFactor, 10));
+        const pS1 = project(toView(geom.x1, 0, 14));
+        const pS2 = project(toView(geom.x2, 0, 14));
 
-        ctx.save();
-        ctx.font = "700 12px system-ui, -apple-system, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = palette.tightColor;
-        ctx.fillText("紧边（承载拉力 + 多边形弦跳）→", pTight.sx, Math.max(20, pTight.sy));
-        ctx.fillStyle = palette.slackColor;
-        ctx.fillText(`← 松边（垂度 ${sagFactor} mm）`, pSlack.sx, Math.min(H - 28, pSlack.sy));
-        ctx.fillStyle = palette.label;
-        ctx.fillText(`主动小链轮 z₁=${z1}`, pS1.sx, pS1.sy + 26);
-        ctx.fillText(`从动大链轮 z₂=${z2}`, pS2.sx, pS2.sy + 26);
-        ctx.restore();
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          W * 0.5,
+          22,
+          "紧边（承载拉力 + 多边形弦跳）→",
+          palette.tightColor,
+          isDark,
+          { x: pTight.sx, y: pTight.sy },
+          "center",
+        );
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          14,
+          H - 44,
+          `主动小链轮 z₁=${z1}`,
+          palette.slackColor,
+          isDark,
+          { x: pS1.sx, y: pS1.sy },
+          "left",
+        );
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          W - 14,
+          H - 44,
+          `从动大链轮 z₂=${z2}`,
+          palette.polyColor,
+          isDark,
+          { x: pS2.sx, y: pS2.sy },
+          "right",
+        );
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          W * 0.5,
+          H - 44,
+          `← 松边（垂度 ${sagFactor} mm）`,
+          palette.slackColor,
+          isDark,
+          { x: pSlack.sx, y: pSlack.sy },
+          "center",
+        );
       }
 
       ctx.font = "500 11px system-ui, -apple-system, sans-serif";

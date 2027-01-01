@@ -1,5 +1,5 @@
 import {
-  Page, Section, Grid, Text, Toggle, Button, Rows, Table, Callout,
+  Page, Section, Grid, Text, Toggle, Button, Rows, Table, Callout, Segmented,
   useState, useEffect, useRef, useMemo, useGrokTheme,
 } from "grok/canvas";
 import type { CSSProperties, ChangeEvent, ReactNode } from "grok/canvas";
@@ -1132,15 +1132,30 @@ function ToolViewport(props: Omit<SceneOpts, "time"> & { onCam: (c: Cam) => void
       pts.delete(e.pointerId);
       lastDist = 0;
     };
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault();
+      const cam = camRef.current;
+      const factor = e.deltaY > 0 ? 0.91 : 1.1;
+      const zoom = Math.max(0.5, Math.min(3, cam.zoom * factor));
+      onCamRef.current({ yaw: cam.yaw, pitch: cam.pitch, zoom });
+    };
+    const onDbl = (): void => {
+      const o = optsRef.current;
+      onCamRef.current(presetCam(o.view, o.angles.kr));
+    };
     cv.addEventListener("pointerdown", down);
     cv.addEventListener("pointermove", move);
     cv.addEventListener("pointerup", up);
     cv.addEventListener("pointercancel", up);
+    cv.addEventListener("wheel", onWheel, { passive: false });
+    cv.addEventListener("dblclick", onDbl);
     return () => {
       cv.removeEventListener("pointerdown", down);
       cv.removeEventListener("pointermove", move);
       cv.removeEventListener("pointerup", up);
       cv.removeEventListener("pointercancel", up);
+      cv.removeEventListener("wheel", onWheel);
+      cv.removeEventListener("dblclick", onDbl);
     };
   }, []);
 
@@ -1368,18 +1383,23 @@ export default function App() {
       title="车刀标注角度 · 3D 交互图"
       summary="对照教材 3.1 图 3-4，拖动旋转车刀、切换三个参考平面，并沿过 M 的正交平面 Po 剖开，看清前角、后角、楔角、主偏角、副偏角、刀尖角和刃倾角的位置，以及它们怎样影响切削。"
     >
-      <Section heading="三维车刀与参考平面" caption="三个参考平面都通过主切削刃上的选定点 M。单指或鼠标拖动可 360° 旋转，双指捏合或下方按钮缩放。下方开关可分别控制参考平面、刀具部位标注、3D 角度标注、刃口高亮和动态切削演示；「纯净切削」一键关掉所有标注，只看实体工件上的切削。">
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {([["iso", "3D 立体"], ["pr", "基面 Pr (俯视)"], ["po", "正交平面 Po (剖面)"], ["ps", "切削平面 Ps (A 向)"]] as [ViewId, string][]).map(([id, label]) => (
-            <button
-              type="button"
-              key={id}
-              onClick={() => setViewPreset(id)}
-              style={{ padding: "9px 12px", borderRadius: 8, fontSize: 14, cursor: "pointer", border: "1px solid " + (view === id ? theme.text.primary : theme.border.default), background: view === id ? theme.text.primary : "transparent", color: view === id ? theme.bg.base : theme.text.primary }}
-            >{label}</button>
-          ))}
-          <Button label="纯净切削" onClick={cleanCut} />
-          <Button label="完整标注" onClick={fullLabels} />
+      <Section heading="三维车刀与参考平面" caption="三个参考平面均通过主切削刃选定点 M。支持拖动 360° 旋转、滚轮或双指缩放、双击复位视角。">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+          <Segmented<ViewId>
+            value={view}
+            onChange={setViewPreset}
+            options={[
+              { value: "iso", label: "3D 立体" },
+              { value: "pr", label: "基面 Pr (俯视)" },
+              { value: "po", label: "正交平面 Po (剖面)" },
+              { value: "ps", label: "切削平面 Ps (A 向)" },
+            ]}
+          />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            <Button label="纯净切削" variant="quiet" onClick={cleanCut} />
+            <Button label="完整标注" variant="quiet" onClick={fullLabels} />
+            <Button label="复位视角" variant="quiet" icon="refresh" onClick={() => setCam(presetCam(view, an.kr))} />
+          </div>
         </div>
         <ToolViewport {...sceneProps} cam={cam} onCam={setCam} height={vpHeight} />
         <div style={toggleRow}>
@@ -1412,15 +1432,6 @@ export default function App() {
         <Text>正交平面 Po 过 M 且垂直于主切削刃在基面上的投影。剖开后，刀尖一侧沿主切削刃移开，留在 M 处的绿色斜线剖面就是前刀面与主后刀面形成的楔形。</Text>
       </Section>
 
-      <Section heading="剖面与俯视简图" caption="两张简图随下方角度滑块实时变化。">
-        <Grid columns={2}>
-          <PoDiagram an={an} />
-          <PrDiagram an={an} />
-        </Grid>
-        <Text>βo + γo + αo = 90°</Text>
-        <Text>κr + κr′ + εr = 180°</Text>
-      </Section>
-
       <Section heading="角度调节">
         <div style={btnRow}>
           {PRESETS.map((p) => (
@@ -1441,6 +1452,14 @@ export default function App() {
             { title: "刀尖角 εr", detail: "主切削刃与副切削刃在基面上投影之间的夹角，εr = 180° − κr − κr′", meta: plainDeg(eps) },
           ]}
         />
+      </Section>
+
+      <Section heading="剖面与俯视简图" caption="两张正交投影简图随角度滑块实时联动变化。">
+        <Grid columns={2}>
+          <PoDiagram an={an} />
+          <PrDiagram an={an} />
+        </Grid>
+        <Text>βo + γo + αo = 90° · κr + κr′ + εr = 180°</Text>
       </Section>
 
       <Section heading="各个角对切削的影响">

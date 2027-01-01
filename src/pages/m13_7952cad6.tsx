@@ -11,6 +11,9 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  fillAndSealFace,
+  shadeStudioMetal,
   useEffect,
   useMemo,
   useRef,
@@ -54,22 +57,7 @@ const SCENARIOS: Record<DriveScenario, { label: string; diffBias: number; desc: 
 };
 
 function shadeRgb(base: [number, number, number], nx: number, ny: number, nz: number, specBoost = 0.36): string {
-  const lx = 0.46;
-  const ly = -0.58;
-  const lz = 0.67;
-  const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
-  const backRim = Math.max(0, -nx * 0.45 + ny * 0.35 - nz * 0.4) * 0.22;
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 20) * specBoost;
-
-  const intensity = 0.34 + diff * 0.66 + backRim;
-  const r = Math.min(255, Math.round(base[0] * intensity + 255 * spec));
-  const g = Math.min(255, Math.round(base[1] * intensity + 255 * spec));
-  const b = Math.min(255, Math.round(base[2] * intensity + 255 * spec));
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(base, nx, ny, nz, specBoost, false);
 }
 
 function faceNormal(p0: Vec3, p1: Vec3, p2: Vec3): Vec3 {
@@ -271,11 +259,7 @@ export default function App() {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, palette.bgTop);
-      bgGrad.addColorStop(1, palette.bgBottom);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      drawStudioBackdrop(ctx, W, H, isDark);
 
       // 空间坐标：差速器中心 O = (0, 0, 0)
       // 左右半轴沿 X 轴（左 -X，右 +X）；主动小锥齿轮输入轴沿 +Z（从前侧啮合左侧盆齿）
@@ -459,7 +443,7 @@ export default function App() {
       // ---------- 2. 行星齿轮轴（十字销轴，沿壳体局部 Y 轴贯穿上下两行星轮并固连差速器壳体） ----------
       const pinR = 4.2;
       const pinLen = 36;
-      const pinSegs = 12;
+      const pinSegs = 24;
       const pTop: Vec3[] = [];
       const pBot: Vec3[] = [];
       for (let i = 0; i < pinSegs; i += 1) {
@@ -485,7 +469,7 @@ export default function App() {
         const xFlange1 = sign * 90;
         const sR = 6.2;
         const fR = 16;
-        const segs = 14;
+        const segs = 28;
 
         const r0: Vec3[] = [];
         const r1: Vec3[] = [];
@@ -518,7 +502,28 @@ export default function App() {
           pushDoubleSidedQuad([fC, f1[i], f1[next], fC], flangeColor, 0.28);
           pushDoubleSidedQuad([f0In[i], f0[i], f0[next], f0In[next]], flangeColor, 0.24);
         }
-        // 转速参照亮条（画在法兰盘端面）
+        // 5 颗轮端螺栓凸台 + 转速参照亮条（让左右轮差速转动肉眼一目了然）
+        for (let bIdx = 0; bIdx < 5; bIdx += 1) {
+          const ba = rot + (bIdx / 5) * Math.PI * 2;
+          const bR = fR * 0.66;
+          const boltR = 1.9;
+          const bOut = xFlange1 + sign * 2.8;
+          const by = bR * Math.cos(ba);
+          const bz = bR * Math.sin(ba);
+          const bRing0: Vec3[] = [];
+          const bRing1: Vec3[] = [];
+          for (let j = 0; j < 6; j += 1) {
+            const ha = (j / 6) * Math.PI * 2;
+            bRing0.push(toView(xFlange1, by + boltR * Math.cos(ha), bz + boltR * Math.sin(ha)));
+            bRing1.push(toView(bOut, by + boltR * Math.cos(ha), bz + boltR * Math.sin(ha)));
+          }
+          const bCap = toView(bOut, by, bz);
+          for (let j = 0; j < 6; j += 1) {
+            const nj = (j + 1) % 6;
+            pushDoubleSidedQuad([bRing0[j], bRing1[j], bRing1[nj], bRing0[nj]], shaftRgb, 0.55);
+            pushDoubleSidedQuad([bCap, bRing1[j], bRing1[nj], bCap], shaftRgb, 0.5);
+          }
+        }
         const m0 = toView(xFlange1 + sign * 0.3, 2 * Math.cos(rot), 2 * Math.sin(rot));
         const m1 = toView(xFlange1 + sign * 0.3, (fR - 2) * Math.cos(rot - 0.14), (fR - 2) * Math.sin(rot - 0.14));
         const m2 = toView(xFlange1 + sign * 0.3, (fR - 2) * Math.cos(rot + 0.14), (fR - 2) * Math.sin(rot + 0.14));
@@ -653,7 +658,7 @@ export default function App() {
       }
 
       // 实心输入传动轴（含外端封闭盖）
-      const inSegs = 12;
+      const inSegs = 28;
       const in0: Vec3[] = [];
       const in1: Vec3[] = [];
       for (let i = 0; i < inSegs; i += 1) {
@@ -668,7 +673,7 @@ export default function App() {
         pushDoubleSidedQuad([inEndC, in1[i], in1[next], inEndC], pinionRgb, 0.28);
       }
 
-      // 画家算法由远到近绘制所有 3D 面片
+      // 画家算法由远到近绘制所有 3D 面片（带亚像素封边）
       faces.sort((a, b) => a.depth - b.depth);
       for (let i = 0; i < faces.length; i += 1) {
         const f = faces[i];
@@ -679,13 +684,7 @@ export default function App() {
           else ctx.lineTo(pr.sx, pr.sy);
         }
         ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.7;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.7);
       }
 
       // ---------- 6. 可开关 3D 标注（一键纯净视角下全部隐藏） ----------

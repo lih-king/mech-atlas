@@ -12,6 +12,10 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  fillAndSealFace,
+  useCanvasResize,
+  useCanvasWheel,
   useEffect,
   useGrokTheme,
   useMemo,
@@ -570,12 +574,20 @@ export default function App() {
   const [cameraView, setCameraView] = useState<CameraViewId>("iso");
   const [yawDeg, setYawDeg] = useState<number>(CAMERA_PRESETS.iso.yaw);
   const [pitchDeg, setPitchDeg] = useState<number>(CAMERA_PRESETS.iso.pitch);
+  const [zoom, setZoom] = useState<number>(1.0);
 
   const [showExtremes, setShowExtremes] = useState<boolean>(true);
   const [showGamma, setShowGamma] = useState<boolean>(true);
   const [showTraces, setShowTraces] = useState<boolean>(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasResizeRev = useCanvasResize(canvasRef);
+
+  useCanvasWheel(canvasRef, (ev) => {
+    ev.preventDefault();
+    const factor = ev.deltaY > 0 ? 0.92 : 1.08;
+    setZoom((z) => clamp(z * factor, 0.65, 2.2));
+  });
   const dragRef = useRef<{ active: boolean; x: number; y: number; yaw: number; pitch: number }>({
     active: false,
     x: 0,
@@ -687,6 +699,7 @@ export default function App() {
     setCameraView(view);
     setYawDeg(CAMERA_PRESETS[view].yaw);
     setPitchDeg(CAMERA_PRESETS[view].pitch);
+    setZoom(1.0);
   };
 
   const jumpToAngle = (deg: number) => {
@@ -741,8 +754,8 @@ export default function App() {
     if (!ctx) return;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssW = 760;
-    const cssH = 440;
+    const cssW = Math.max(300, Math.round(canvas.clientWidth || 760));
+    const cssH = Math.max(260, Math.round(canvas.clientHeight || 430));
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -752,18 +765,7 @@ export default function App() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const isDark = theme.kind === "dark";
-
-    // 背景渐变
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-    if (isDark) {
-      bgGrad.addColorStop(0, "#101622");
-      bgGrad.addColorStop(1, "#090D15");
-    } else {
-      bgGrad.addColorStop(0, "#F8FAFC");
-      bgGrad.addColorStop(1, "#E8EEF5");
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, cssW, cssH);
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
 
     // 场景包围盒与自适应缩放
     let minX = -L1 - 28;
@@ -788,7 +790,7 @@ export default function App() {
     const centerY = (minY + maxY) * 0.5;
     const centerZ = 18;
     const span = Math.max(185, maxX - minX, (maxY - minY) * 1.38);
-    const scale = Math.min((cssW - 96) / span, (cssH - 90) / (span * 0.72));
+    const scale = Math.min((cssW - 96) / span, (cssH - 90) / (span * 0.72)) * zoom;
 
     const yaw = (yawDeg * Math.PI) / 180;
     const pitch = (pitchDeg * Math.PI) / 180;
@@ -866,13 +868,7 @@ export default function App() {
           else ctx.lineTo(pt.x, pt.y);
         });
         ctx.closePath();
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${face.alpha ?? 1})`;
-        ctx.fill();
-        if (face.strokeColor) {
-          ctx.strokeStyle = face.strokeColor;
-          ctx.lineWidth = 0.75;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, `rgb(${r}, ${g}, ${b})`, face.strokeColor, 0.75, face.alpha ?? 1);
       }
     };
 
@@ -1459,7 +1455,7 @@ export default function App() {
     ctx.fillStyle = isDark ? "rgba(226, 232, 240, 0.8)" : "rgba(30, 41, 59, 0.8)";
     const statusLine = `φ1 = ${phi1Deg.toFixed(1)}°   ${
       currentPose ? `φ3 = ${currentPose.phi3Deg.toFixed(1)}°   ` : ""
-    }${nearDeadCenterLabel ? `[${nearDeadCenterLabel}]` : "拖动画面可 3D 旋转视角（三杆独立分层零穿模）"}`;
+    }${nearDeadCenterLabel ? `[${nearDeadCenterLabel}]` : "拖动旋转 · 滚轮缩放 · 双击复位视角"}`;
     ctx.fillText(statusLine, 16, 24);
     ctx.restore();
   }, [
@@ -1471,6 +1467,8 @@ export default function App() {
     phi1Deg,
     yawDeg,
     pitchDeg,
+    zoom,
+    canvasResizeRev,
     currentPose,
     analysis,
     couplerTrace,
@@ -1587,10 +1585,10 @@ export default function App() {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            onDoubleClick={() => handleSelectCameraView("iso")}
             style={{
               width: "100%",
-              height: "auto",
-              aspectRatio: "760 / 440",
+              height: 430,
               display: "block",
               cursor: "grab",
               touchAction: "none",
@@ -1691,8 +1689,9 @@ export default function App() {
           <Toggle label="显示当前传动角 γ" value={showGamma} onChange={setShowGamma} />
           <Toggle label="显示曲柄圆与连杆轨迹" value={showTraces} onChange={setShowTraces} />
         </div>
+      </Section>
 
-        {/* 杆长与驱动角滑块 */}
+      <Section heading="杆长与驱动角参数调节">
         <Grid columns={2} plain>
           {renderSlider("L1 原动件（曲柄 AB）", L1, 20, 220, "mm", setL1, colorL1)}
           {renderSlider("L2 连杆（BC）", L2, 30, 260, "mm", setL2, colorL2)}

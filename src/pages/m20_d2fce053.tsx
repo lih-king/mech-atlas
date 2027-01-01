@@ -21,6 +21,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
+import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -238,9 +239,8 @@ export default function OldhamCouplingLab() {
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssW, cssH);
-
     const isDark = theme.kind === "dark";
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
     const blue = theme.dataviz.categorical[0];
     const yellow = theme.dataviz.categorical[1];
     const cyan = theme.dataviz.categorical[2];
@@ -519,13 +519,7 @@ export default function OldhamCouplingLab() {
         else ctx.lineTo(f.pts[i].x, f.pts[i].y);
       }
       ctx.closePath();
-      ctx.fillStyle = f.fill;
-      ctx.fill();
-      if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.lineWidth ?? 0.7;
-        ctx.stroke();
-      }
+      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.7);
     }
 
     // ===== 3D 中心轨迹圆（直径 e，2ω 转速）与关键标注 =====
@@ -863,11 +857,92 @@ export default function OldhamCouplingLab() {
       width="wide"
       lang="zh-Hans"
     >
+      <Section
+        heading={pureMode ? "纯净 3D 动态演示模式" : "3D 十字滑块联轴器仿真"}
+        caption={pureMode ? undefined : "点「轴向微爆炸」看清正反 90° 凸榫与凹槽，支持拖动旋转、滚轮缩放、双击复位"}
+        actions={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <Button
+              label={playing ? "暂停运转" : "继续运转"}
+              variant="primary"
+              icon="play"
+              onClick={() => setPlaying((v) => !v)}
+            />
+            <Button
+              label={exploded ? "合拢装配" : "轴向微爆炸"}
+              variant="quiet"
+              onClick={() => setExploded((v) => !v)}
+            />
+            <Button
+              label={pureMode ? "退出纯净模式" : "纯净模式"}
+              variant="quiet"
+              onClick={() => setPureMode((v) => !v)}
+            />
+            <Button label="3D 轴测" variant="quiet" onClick={() => setViewPreset(-36, 20, 1)} />
+            <Button label="端面看 2ω 圆" variant="quiet" onClick={() => setViewPreset(90, 0, 1.15)} />
+          </div>
+        }
+      >
+        {!pureMode && (
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+            <Toggle
+              label="显示 3D 轨迹圆与关键标注"
+              value={showLabels}
+              onChange={(v: boolean) => setShowLabels(v)}
+            />
+          </div>
+        )}
+
+        <div
+          style={{
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            overflow: "hidden",
+          }}
+        >
+          <canvas
+            ref={canvas3DRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              camRef.current.dragging = true;
+              camRef.current.lastX = e.clientX;
+              camRef.current.lastY = e.clientY;
+              camRef.current.velYaw = 0;
+              camRef.current.velPitch = 0;
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (!camRef.current.dragging) return;
+              const dx = e.clientX - camRef.current.lastX;
+              const dy = e.clientY - camRef.current.lastY;
+              camRef.current.lastX = e.clientX;
+              camRef.current.lastY = e.clientY;
+              const stepYaw = dx * 0.45;
+              const stepPitch = dy * 0.4;
+              camRef.current.targetYaw += stepYaw;
+              camRef.current.targetPitch = Math.max(-65, Math.min(65, camRef.current.targetPitch + stepPitch));
+              camRef.current.velYaw = stepYaw * 0.45;
+              camRef.current.velPitch = stepPitch * 0.45;
+            }}
+            onPointerUp={() => {
+              camRef.current.dragging = false;
+            }}
+            onPointerLeave={() => {
+              camRef.current.dragging = false;
+            }}
+            onDoubleClick={() => setViewPreset(-36, 20, 1)}
+            style={{
+              width: "100%",
+              height: pureMode ? 520 : 430,
+              display: "block",
+              cursor: "grab",
+              touchAction: "none",
+            }}
+          />
+        </div>
+      </Section>
+
       {!pureMode && (
         <Section heading="偏心等速传动实时监测">
-          <Text>
-            十字滑块联轴器允许两平行轴存在较大径向偏移 e，通过中间盘正反两面互相垂直（90°）的凸榫在两侧半联轴器凹槽内交替往复滑动，实现严格恒定的等角速度传动（ω₂ ≡ ω₁）。
-          </Text>
           <Metrics
             metrics={[
               {
@@ -897,215 +972,105 @@ export default function OldhamCouplingLab() {
         </Section>
       )}
 
-      <Section
-        heading={pureMode ? "纯净 3D 动态演示模式" : "3D 实体正交榫槽配合与运动曲线联动"}
-        actions={
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button
-              label={playing ? "暂停运转" : "继续运转"}
-              variant="primary"
-              icon="play"
-              onClick={() => setPlaying((v) => !v)}
-            />
-            <Button
-              label={exploded ? "合拢装配" : "轴向微爆炸"}
-              variant="quiet"
-              onClick={() => setExploded((v) => !v)}
-            />
-            <Button
-              label={pureMode ? "退出纯净模式" : "纯净模式"}
-              variant="quiet"
-              onClick={() => setPureMode((v) => !v)}
-            />
-            <Button label="3D 轴测" variant="quiet" onClick={() => setViewPreset(-36, 20, 1)} />
-            <Button label="端面看 2ω 圆" variant="quiet" onClick={() => setViewPreset(90, 0, 1.15)} />
-          </div>
-        }
-      >
-        {!pureMode && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
-            <Toggle
-              label="显示 3D 轨迹圆与关键标注"
-              value={showLabels}
-              onChange={(v: boolean) => setShowLabels(v)}
-            />
-          </div>
-        )}
-
-        <Grid columns={pureMode ? 2 : 2}>
+      {!pureMode && (
+        <Section heading="正交槽内滑移曲线与参数调节" caption="在曲线上点击或拖动可定位转角 θ">
           <div
             style={{
               border: `1px solid ${theme.border.default}`,
               borderRadius: theme.radius.xl,
               background: theme.bg.base,
               padding: 12,
-              gridColumn: pureMode ? "1 / -1" : undefined,
             }}
           >
-            {!pureMode && (
-              <div
-                style={{
-                  fontSize: theme.font.label.fontSize,
-                  fontWeight: theme.weight.semibold,
-                  color: theme.text.secondary,
-                  marginBottom: 6,
-                }}
-              >
-                3D 十字滑块联轴器（点「轴向微爆炸」看清正反 90° 凸榫与凹槽）
-              </div>
-            )}
             <canvas
-              ref={canvas3DRef}
+              ref={chartCanvasRef}
               onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                camRef.current.dragging = true;
-                camRef.current.lastX = e.clientX;
-                camRef.current.lastY = e.clientY;
-                camRef.current.velYaw = 0;
-                camRef.current.velPitch = 0;
+                draggingChartRef.current = true;
+                scrubChart(e);
               }}
               onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (!camRef.current.dragging) return;
-                const dx = e.clientX - camRef.current.lastX;
-                const dy = e.clientY - camRef.current.lastY;
-                camRef.current.lastX = e.clientX;
-                camRef.current.lastY = e.clientY;
-                const stepYaw = dx * 0.45;
-                const stepPitch = dy * 0.4;
-                camRef.current.targetYaw += stepYaw;
-                camRef.current.targetPitch = Math.max(-65, Math.min(65, camRef.current.targetPitch + stepPitch));
-                camRef.current.velYaw = stepYaw * 0.45;
-                camRef.current.velPitch = stepPitch * 0.45;
+                if (draggingChartRef.current) scrubChart(e);
               }}
               onPointerUp={() => {
-                camRef.current.dragging = false;
+                draggingChartRef.current = false;
               }}
               onPointerLeave={() => {
-                camRef.current.dragging = false;
+                draggingChartRef.current = false;
               }}
-              onDoubleClick={() => setViewPreset(-36, 20, 1)}
-              style={{
-                width: "100%",
-                height: pureMode ? 500 : 410,
-                display: "block",
-                cursor: "grab",
-                touchAction: "none",
-              }}
+              style={{ width: "100%", height: 340, display: "block", cursor: "ew-resize", touchAction: "none" }}
             />
           </div>
 
-          {!pureMode && (
-            <div
-              style={{
-                border: `1px solid ${theme.border.default}`,
-                borderRadius: theme.radius.xl,
-                background: theme.bg.base,
-                padding: 12,
-              }}
-            >
-              <div
-                style={{
-                  fontSize: theme.font.label.fontSize,
-                  fontWeight: theme.weight.semibold,
-                  color: theme.text.secondary,
-                  marginBottom: 6,
-                }}
-              >
-                等速验证与正交槽内滑移曲线（点击或拖动定位转角 θ）
+          <div
+            style={{
+              marginTop: 14,
+              border: `1px solid ${theme.border.default}`,
+              borderRadius: theme.radius.xl,
+              background: theme.bg.base,
+              padding: 16,
+            }}
+          >
+            <Grid columns={3} plain>
+              <div style={sliderRowStyle}>
+                <div style={sliderHeaderStyle}>
+                  <span>两轴径向偏心距 e</span>
+                  <span style={{ fontFamily: theme.font.mono }}>{eccentricity} mm</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={24}
+                  step={1}
+                  value={eccentricity}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setEccentricity(Number(e.target.value))}
+                  style={{ width: "100%", accentColor: theme.dataviz.categorical[1] }}
+                />
               </div>
-              <canvas
-                ref={chartCanvasRef}
-                onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                  draggingChartRef.current = true;
-                  scrubChart(e);
-                }}
-                onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                  if (draggingChartRef.current) scrubChart(e);
-                }}
-                onPointerUp={() => {
-                  draggingChartRef.current = false;
-                }}
-                onPointerLeave={() => {
-                  draggingChartRef.current = false;
-                }}
-                style={{ width: "100%", height: 410, display: "block", cursor: "ew-resize", touchAction: "none" }}
-              />
-            </div>
-          )}
-        </Grid>
 
-        {!pureMode && (
-          <>
-            <div
-              style={{
-                marginTop: 16,
-                border: `1px solid ${theme.border.default}`,
-                borderRadius: theme.radius.xl,
-                background: theme.bg.base,
-                padding: 16,
-              }}
-            >
-              <Grid columns={3} plain>
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>两轴径向偏心距 e</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{eccentricity} mm</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={24}
-                    step={1}
-                    value={eccentricity}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setEccentricity(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[1] }}
-                  />
+              <div style={sliderRowStyle}>
+                <div style={sliderHeaderStyle}>
+                  <span>主动轴转速 ω₁</span>
+                  <span style={{ fontFamily: theme.font.mono }}>{omega.toFixed(1)} rad/s</span>
                 </div>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={4.5}
+                  step={0.1}
+                  value={omega}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => setOmega(Number(e.target.value))}
+                  style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
+                />
+              </div>
 
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>主动轴转速 ω₁</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{omega.toFixed(1)} rad/s</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.3}
-                    max={4.5}
-                    step={0.1}
-                    value={omega}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setOmega(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-                  />
+              <div style={sliderRowStyle}>
+                <div style={sliderHeaderStyle}>
+                  <span>手动定位转角 θ</span>
+                  <span style={{ fontFamily: theme.font.mono }}>{thetaDeg.toFixed(0)}°</span>
                 </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={360}
+                  step={1}
+                  value={Math.round(thetaDeg)}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    setPlaying(false);
+                    setThetaDeg(Number(e.target.value));
+                  }}
+                  style={{ width: "100%", accentColor: theme.dataviz.categorical[2] }}
+                />
+              </div>
+            </Grid>
+          </div>
 
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>手动定位转角 θ</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{thetaDeg.toFixed(0)}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={360}
-                    step={1}
-                    value={Math.round(thetaDeg)}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                      setPlaying(false);
-                      setThetaDeg(Number(e.target.value));
-                    }}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[2] }}
-                  />
-                </div>
-              </Grid>
-            </div>
-
-            <div style={{ marginTop: 14 }}>
-              <Callout tone="info" lead="为什么中间盘中心转得比主轴快一倍（2ω）？">
-                主动槽与从动槽始终互相垂直，由圆周角定理可知：两条互相垂直的直线分别过定点 O₁、O₂，其交点（即中间盘中心 M）必落在以 O₁O₂ 为直径（直径 = e）的圆上；主轴每转半圈 180°，交点 M 便绕该圆完整走完一圈 360°，因此中心公转角速度恒为 2ω。
-              </Callout>
-            </div>
-          </>
-        )}
-      </Section>
+          <div style={{ marginTop: 14 }}>
+            <Callout tone="info" lead="为什么中间盘中心转得比主轴快一倍（2ω）？">
+              主动槽与从动槽始终互相垂直，由圆周角定理可知：两条互相垂直的直线分别过定点 O₁、O₂，其交点（即中间盘中心 M）必落在以 O₁O₂ 为直径（直径 = e）的圆上；主轴每转半圈 180°，交点 M 便绕该圆完整走完一圈 360°，因此中心公转角速度恒为 2ω。
+            </Callout>
+          </div>
+        </Section>
+      )}
 
       {!pureMode && (
         <Section heading="核心运动学公式与工程特性">

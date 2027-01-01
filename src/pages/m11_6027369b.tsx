@@ -12,6 +12,10 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  fillAndSealFace,
+  useCanvasResize,
+  useCanvasWheel,
   useEffect,
   useGrokTheme,
   useMemo,
@@ -597,6 +601,14 @@ export default function App() {
   const colorDrive = theme.dataviz.categorical[1];
   const colorCheck = theme.dataviz.categorical[2];
 
+  const canvasResizeRev = useCanvasResize(canvasRef);
+  useCanvasWheel(canvasRef, (ev) => {
+    ev.preventDefault();
+    const factor = ev.deltaY > 0 ? 0.92 : 1.08;
+    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.65, 2.0);
+    setCamTick((t) => (t + 1) % 100000);
+  });
+
   // ---------- 严格 5 层 Z 分层精密 3D 棘轮机构渲染（绝对零穿模） ----------
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -605,8 +617,8 @@ export default function App() {
     if (!ctx) return;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssW = 760;
-    const cssH = 440;
+    const cssW = Math.max(300, Math.round(canvas.clientWidth || 760));
+    const cssH = Math.max(260, Math.round(canvas.clientHeight || 430));
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -616,21 +628,12 @@ export default function App() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const isDark = theme.kind === "dark";
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-    if (isDark) {
-      bgGrad.addColorStop(0, "#101622");
-      bgGrad.addColorStop(1, "#090D15");
-    } else {
-      bgGrad.addColorStop(0, "#F8FAFC");
-      bgGrad.addColorStop(1, "#E8EEF5");
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, cssW, cssH);
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
 
     const centerX = 0;
     const centerY = 6;
     const centerZ = 18;
-    const scale = 1.48 * camRef.current.zoom;
+    const scale = (Math.min(cssW, cssH) / 430) * 1.48 * camRef.current.zoom;
 
     const yaw = (camRef.current.yaw * Math.PI) / 180;
     const pitch = (camRef.current.pitch * Math.PI) / 180;
@@ -705,13 +708,7 @@ export default function App() {
         ctx.beginPath();
         projPts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
         ctx.closePath();
-        ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${face.alpha ?? 1})`;
-        ctx.fill();
-        if (face.strokeColor) {
-          ctx.strokeStyle = face.strokeColor;
-          ctx.lineWidth = 0.72;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, `rgb(${cr}, ${cg}, ${cb})`, face.strokeColor, 0.72, face.alpha ?? 1);
       }
     };
 
@@ -1090,6 +1087,7 @@ export default function App() {
     checkPawlOn,
     kin,
     camTick,
+    canvasResizeRev,
     pureMode,
     showAnnotations,
     colorWheel,
@@ -1200,8 +1198,7 @@ export default function App() {
             onDoubleClick={() => handleSelectCameraView("iso")}
             style={{
               width: "100%",
-              height: "auto",
-              aspectRatio: "760 / 440",
+              height: 430,
               display: "block",
               cursor: "grab",
               touchAction: "none",
@@ -1278,8 +1275,9 @@ export default function App() {
           />
           <Toggle label="纯净演示模式" value={pureMode} onChange={setPureMode} />
         </div>
+      </Section>
 
-        {/* 参数滑块 */}
+      <Section heading="齿数与摆角参数调节">
         <Grid columns={2} plain>
           {renderSlider("棘轮齿数 z", teeth, 8, 24, "齿", setTeeth, colorWheel)}
           {renderSlider("主动摇杆摆角 ψ", swingDeg, 14, 88, "°", setSwingDeg, colorDrive)}

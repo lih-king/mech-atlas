@@ -12,6 +12,8 @@ import {
   Table,
   Text,
   Toggle,
+  fillAndSealFace,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -123,31 +125,7 @@ function findAlphaForGap(targetGapMm: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
-  const lx = 0.45;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.45 + uy * 0.35 - uz * 0.82)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -717,13 +695,7 @@ export default function App() {
           ctx.lineTo(f.pts[k].sx, f.pts[k].sy);
         }
         ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.8;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
       }
 
       if (p.showForces && !p.pureMode) {

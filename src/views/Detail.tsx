@@ -8,6 +8,7 @@ import {
   padNum,
 } from "../catalog";
 import { ErrorBoundary } from "../ErrorBoundary";
+import type { ThemeKind, WorkbenchMode } from "../kit";
 import { invalidateLazyPage, lazyPage, preloadPage } from "../loaders";
 import { hrefFor, navigate } from "../routing";
 
@@ -18,9 +19,24 @@ type Props = {
   onToggleSidebar: () => void;
   drawerOpen: boolean;
   onDrawer: (open: boolean) => void;
+  themeMode: ThemeKind;
+  onToggleTheme: () => void;
+  workbenchMode: WorkbenchMode;
+  onToggleWorkbench: () => void;
 };
 
-export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen, onDrawer }: Props) {
+export function Detail({
+  num,
+  visited,
+  sidebarOpen,
+  onToggleSidebar,
+  drawerOpen,
+  onDrawer,
+  themeMode,
+  onToggleTheme,
+  workbenchMode,
+  onToggleWorkbench,
+}: Props) {
   const item = findMechanism(num);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("全部");
@@ -76,9 +92,14 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
   }, [drawerOpen]);
 
   const openAndScrollToNotes = useCallback(() => {
-    setNotesOpen(true);
-    requestAnimationFrame(() => {
-      notesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setNotesOpen((prevOpen) => {
+      const nextOpen = !prevOpen;
+      if (nextOpen) {
+        requestAnimationFrame(() => {
+          notesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
+      return nextOpen;
     });
   }, []);
 
@@ -148,15 +169,7 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
       }
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
-        setNotesOpen((open) => {
-          const nextOpen = !open;
-          if (nextOpen) {
-            requestAnimationFrame(() => {
-              notesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-            });
-          }
-          return nextOpen;
-        });
+        openAndScrollToNotes();
         return;
       }
       if (e.key === "/") {
@@ -180,7 +193,7 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen, onDrawer, onToggleSidebar, prev, next, query, sidebarOpen]);
+  }, [drawerOpen, onDrawer, onToggleSidebar, openAndScrollToNotes, prev, next, query, sidebarOpen]);
 
   const list = useMemo(
     () =>
@@ -202,7 +215,8 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
     );
   }
 
-  const tone = CATEGORY_TONE[item.category] ?? "#1d4e89";
+  const tone = CATEGORY_TONE[item.category] ?? "#1a56db";
+  const progressPct = Math.round((visited.size / MECHANISMS.length) * 100);
 
   const resetSidebarFilters = () => {
     setQuery("");
@@ -211,6 +225,19 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
 
   const renderNav = (searchRef: RefObject<HTMLInputElement | null>) => (
     <nav className="mech-nav" aria-label="二十三讲目录">
+      <div className="sidebar-brand-head">
+        <a href={hrefFor({ view: "overview" })} className="sidebar-home-link">
+          <span>⚙</span>
+          <span>23 讲机械设计图鉴</span>
+        </a>
+        <span className="sidebar-progress-badge">
+          {visited.size}/{MECHANISMS.length}
+        </span>
+      </div>
+      <div className="sidebar-mini-track" aria-hidden="true">
+        <div style={{ width: `${Math.max(progressPct, visited.size > 0 ? 5 : 0)}%` }} />
+      </div>
+
       <label className="search-field compact">
         <span className="sr-only">在目录中搜索</span>
         <input
@@ -218,14 +245,15 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索目录（按 / 聚焦）"
+          placeholder="检索目录（按 / 聚焦）"
         />
       </label>
+
       <div className="chip-row compact" role="group" aria-label="按类别筛选">
         <button
           type="button"
           aria-pressed={category === "全部"}
-          className={`chip${category === "全部" ? " is-active" : ""}`}
+          className={`chip sm${category === "全部" ? " is-active" : ""}`}
           onClick={() => setCategory("全部")}
         >
           全部
@@ -235,13 +263,14 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
             key={name}
             type="button"
             aria-pressed={category === name}
-            className={`chip${category === name ? " is-active" : ""}`}
+            className={`chip sm${category === name ? " is-active" : ""}`}
             onClick={() => setCategory(name)}
           >
             {name}
           </button>
         ))}
       </div>
+
       {list.length === 0 ? (
         <div className="sidebar-empty">
           <p>没有匹配的课程。</p>
@@ -254,6 +283,7 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
           {list.map((entry) => {
             const isCurrent = entry.num === num;
             const isVisited = visited.has(entry.num);
+            const entryTone = CATEGORY_TONE[entry.category] ?? "#1a56db";
             return (
               <li key={entry.num}>
                 <a
@@ -267,9 +297,14 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
                   <span className="num-badge sm">#{padNum(entry.num)}</span>
                   <span className="mech-nav-copy">
                     <strong>{entry.title}</strong>
-                    <em>{entry.category}</em>
+                    <em>
+                      <i style={{ background: entryTone }} aria-hidden="true" />
+                      {entry.category}
+                    </em>
                   </span>
-                  {isVisited ? <span className="visited-dot sm" title="已浏览" aria-label="已浏览" /> : null}
+                  {isVisited ? (
+                    <span className="visited-dot sm" title="已浏览" aria-label="已浏览" />
+                  ) : null}
                 </a>
               </li>
             );
@@ -287,10 +322,21 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
 
       {drawerOpen ? (
         <div className="drawer-root mobile-only">
-          <button type="button" className="drawer-backdrop" aria-label="关闭目录" onClick={() => onDrawer(false)} />
-          <div ref={drawerPanelRef} className="drawer-panel" role="dialog" aria-modal="true" aria-label="切换机构">
+          <button
+            type="button"
+            className="drawer-backdrop"
+            aria-label="关闭目录"
+            onClick={() => onDrawer(false)}
+          />
+          <div
+            ref={drawerPanelRef}
+            className="drawer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="切换机构"
+          >
             <div className="drawer-head">
-              <strong>选择机构</strong>
+              <strong>选择机构课程</strong>
               <button type="button" className="icon-btn" onClick={() => onDrawer(false)}>
                 关闭
               </button>
@@ -309,7 +355,7 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
               title="切换目录栏 (B)"
               onClick={onToggleSidebar}
             >
-              {sidebarOpen ? "收起目录" : "展开目录"}
+              {sidebarOpen ? "收起目录" : "目录"}
             </button>
             <button
               ref={drawerBtnRef}
@@ -320,41 +366,69 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
               目录
             </button>
             <a href={hrefFor({ view: "overview" })} className="ghost-btn">
-              返回总览
+              总览
             </a>
-            <a
-              href={hrefFor({ view: "detail", num: prev })}
-              className="ghost-btn"
-              title={`上一讲：#${padNum(prev)} ${prevItem?.title ?? ""} (←)`}
-              onMouseEnter={() => preloadPage(prev)}
-              onFocus={() => preloadPage(prev)}
-            >
-              上一个
-            </a>
-            <a
-              href={hrefFor({ view: "detail", num: next })}
-              className="ghost-btn"
-              title={`下一讲：#${padNum(next)} ${nextItem?.title ?? ""} (→)`}
-              onMouseEnter={() => preloadPage(next)}
-              onFocus={() => preloadPage(next)}
-            >
-              下一个
-            </a>
+            <div className="topbar-btn-group">
+              <a
+                href={hrefFor({ view: "detail", num: prev })}
+                className="ghost-btn"
+                title={`上一讲：#${padNum(prev)} ${prevItem?.title ?? ""} (←)`}
+                onMouseEnter={() => preloadPage(prev)}
+                onFocus={() => preloadPage(prev)}
+              >
+                ← 上一讲
+              </a>
+              <a
+                href={hrefFor({ view: "detail", num: next })}
+                className="ghost-btn"
+                title={`下一讲：#${padNum(next)} ${nextItem?.title ?? ""} (→)`}
+                onMouseEnter={() => preloadPage(next)}
+                onFocus={() => preloadPage(next)}
+              >
+                下一讲 →
+              </a>
+            </div>
             <button
               type="button"
-              className="ghost-btn notes-jump-btn"
+              className={`ghost-btn notes-jump-btn${notesOpen ? " is-active" : ""}`}
               title="查看原理与应用场景 (N)"
               onClick={openAndScrollToNotes}
             >
-              原理说明
+              原理与要点
             </button>
           </div>
-          <div className="detail-topbar-title">
-            <span className="num-badge">#{padNum(item.num)}</span>
-            <strong>{item.title}</strong>
-            <span className="cat-pill" style={{ color: tone, borderColor: tone }}>
-              {item.category}
-            </span>
+
+          <div className="detail-topbar-right">
+            <div className="detail-topbar-title">
+              <span className="num-badge">#{padNum(item.num)}</span>
+              <strong>{item.title}</strong>
+              <span className="cat-pill" style={{ color: tone, borderColor: tone }}>
+                {item.category}
+              </span>
+            </div>
+
+            <div className="detail-topbar-tools">
+              <button
+                type="button"
+                className="ghost-btn desktop-only"
+                title={
+                  workbenchMode === "split"
+                    ? "当前：左三维视口 + 右参数与指标双栏工作台（点击切换为单栏宽屏）"
+                    : "当前：单栏宽屏纵向布局（点击切换为双栏工作台）"
+                }
+                onClick={onToggleWorkbench}
+              >
+                {workbenchMode === "split" ? "◫ 双栏台" : "▭ 宽屏栏"}
+              </button>
+              <button
+                type="button"
+                className="ghost-btn"
+                title={themeMode === "dark" ? "切换浅色蓝图主题" : "切换深色 CAD 工作站主题"}
+                onClick={onToggleTheme}
+              >
+                {themeMode === "dark" ? "☀ 浅色" : "☾ 深色"}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -397,8 +471,8 @@ export function Detail({ num, visited, sidebarOpen, onToggleSidebar, drawerOpen,
               aria-expanded={notesOpen}
               onClick={() => setNotesOpen((open) => !open)}
             >
-              <span>原理与应用场景</span>
-              <span className="notes-toggle-hint">{notesOpen ? "收起" : "展开"}</span>
+              <span>📘 #{padNum(item.num)} {item.title} · 工作原理与工程应用笔记</span>
+              <span className="notes-toggle-hint">{notesOpen ? "收起 ▲" : "展开 ▼"}</span>
             </button>
           </h2>
           {notesOpen ? (

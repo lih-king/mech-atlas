@@ -12,6 +12,9 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  fillAndSealFace,
+  shadeStudioMetal,
   useEffect,
   useMemo,
   useRef,
@@ -157,22 +160,7 @@ function computeBevelSystem(m: number, z1: number, z2: number, phiR: number): Be
 }
 
 function shadeRgb(base: [number, number, number], nx: number, ny: number, nz: number, specBoost = 0.36): string {
-  const lx = 0.48;
-  const ly = -0.58;
-  const lz = 0.66;
-  const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
-  const backRim = Math.max(0, -nx * 0.45 + ny * 0.35 - nz * 0.4) * 0.22;
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 20) * specBoost;
-
-  const intensity = 0.34 + diff * 0.66 + backRim;
-  const r = Math.min(255, Math.round(base[0] * intensity + 255 * spec));
-  const g = Math.min(255, Math.round(base[1] * intensity + 255 * spec));
-  const b = Math.min(255, Math.round(base[2] * intensity + 255 * spec));
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(base, nx, ny, nz, specBoost, false);
 }
 
 function faceNormal(p0: Vec3, p1: Vec3, p2: Vec3): Vec3 {
@@ -381,11 +369,7 @@ export default function App() {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, palette.bgTop);
-      bgGrad.addColorStop(1, palette.bgBottom);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      drawStudioBackdrop(ctx, W, H, isDark);
 
       // 空间坐标系：公共锥顶 O = (0, 0, 0)
       // 主动小锥齿轮（钢轮）轴线沿 -X；从动大锥齿轮（铜轮）轴线沿 +Y，正交 90°
@@ -504,8 +488,8 @@ export default function App() {
         const hubR = Math.max(sys.m * 2.1, sys.R * Math.sin(dfAngle) * 0.42);
         const shaftR = hubR * 0.52;
 
-        // 1. 根锥主体圆台（从内端 Rin 到外端 R，再到背盘底面）
-        const segs = Math.max(24, z);
+        // 1. 根锥主体圆台（高细分平滑锥面，从内端 Rin 到外端 R，再到背盘底面）
+        const segs = Math.max(40, z * 2);
         const outerRootRing: Vec3[] = [];
         const innerRootRing: Vec3[] = [];
         const backPlateRing: Vec3[] = [];
@@ -574,7 +558,7 @@ export default function App() {
         const hubEnd = backXOrY + sys.m * 2.4;
         const shaftEnd = hubEnd + sys.m * 5.2;
         const pushAxialCyl = (a0: number, a1: number, r: number, rgb: [number, number, number], keyway: boolean) => {
-          const cSegs = 16;
+          const cSegs = 32;
           const r0: Vec3[] = [];
           const r1: Vec3[] = [];
           for (let i = 0; i < cSegs; i += 1) {
@@ -626,7 +610,7 @@ export default function App() {
       buildBevelGear3D(true, sys.z1, sys.df1Angle, sys.da1Angle, theta1, steelRgb, steelToothRgb);
       buildBevelGear3D(false, sys.z2, sys.df2Angle, sys.da2Angle, theta2, bronzeRgb, bronzeToothRgb);
 
-      // 画家算法由远到近绘制所有 3D 面片
+      // 画家算法由远到近绘制所有 3D 面片（带亚像素封边）
       faces.sort((a, b) => a.depth - b.depth);
       for (let i = 0; i < faces.length; i += 1) {
         const f = faces[i];
@@ -637,13 +621,7 @@ export default function App() {
           else ctx.lineTo(pr.sx, pr.sy);
         }
         ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.8;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
       }
 
       // ---------- 叠加层（一键纯净模式下全部隐藏） ----------

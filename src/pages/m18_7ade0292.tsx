@@ -12,6 +12,8 @@ import {
   Table,
   Text,
   Toggle,
+  fillAndSealFace,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -91,31 +93,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
-  const lx = 0.46;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.48 + uy * 0.32 - uz * 0.82)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -626,7 +604,7 @@ export default function App() {
         const dirZ = Math.cos(angle);
         const perpX = Math.cos(angle);
         const perpZ = -Math.sin(angle);
-        const segs = 12;
+        const segs = 24;
         const ring0: Projected[] = [];
         const ring1: Projected[] = [];
         for (let i = 0; i <= segs; i++) {
@@ -687,18 +665,18 @@ export default function App() {
       const cutEnd = p.cutaway ? Math.PI * 2 - 0.65 : Math.PI * 2;
 
       // 1. Cast-Iron Base (solid closed hollow housing)
-      pushHollowFrustumY(floorY, -96, rCavity, rCavity, 74, 68, 28, [58, 70, 88], [156, 98, 62], 0.28, cutStart, cutEnd);
-      pushHollowFrustumY(-96, -6, rCavity, rCavity, 58, rNutOuter + 4, 28, [66, 80, 100], [164, 104, 66], 0.32, cutStart, cutEnd);
+      pushHollowFrustumY(floorY, -96, rCavity, rCavity, 74, 68, 44, [58, 70, 88], [156, 98, 62], 0.28, cutStart, cutEnd);
+      pushHollowFrustumY(-96, -6, rCavity, rCavity, 58, rNutOuter + 4, 44, [66, 80, 100], [164, 104, 66], 0.32, cutStart, cutEnd);
 
       // 2. Bronze Fixed Nut Sleeve
       const nutY0 = -6;
       const nutY1 = 34;
-      pushHollowFrustumY(nutY0, nutY1 - 8, rNutRoot, rNutRoot, rNutOuter, rNutOuter, 28, [196, 152, 74], [228, 178, 92], 0.62, cutStart, cutEnd);
-      pushHollowFrustumY(nutY1 - 8, nutY1, rNutRoot, rNutRoot, rFlange, rFlange, 28, [208, 164, 84], [234, 188, 102], 0.65, cutStart, cutEnd);
+      pushHollowFrustumY(nutY0, nutY1 - 8, rNutRoot, rNutRoot, rNutOuter, rNutOuter, 44, [196, 152, 74], [228, 178, 92], 0.62, cutStart, cutEnd);
+      pushHollowFrustumY(nutY1 - 8, nutY1, rNutRoot, rNutRoot, rFlange, rFlange, 44, [208, 164, 84], [234, 188, 102], 0.65, cutStart, cutEnd);
 
       // 3. TRUE SOLID 3D Internal Trapezoidal Nut Teeth (Crest + Upper Flank + Lower Flank!)
       if (p.cutaway) {
-        const nutToothSegs = 14;
+        const nutToothSegs = 28;
         const nutStep = (cutEnd - cutStart) / nutToothSegs;
         for (let yTooth = nutY0 + pVis * 0.5; yTooth <= nutY1 - pVis * 0.35; yTooth += pVis) {
           const tipHalfH = pVis * 0.16;
@@ -760,10 +738,10 @@ export default function App() {
       // 4. Solid Hardened Steel Screw Core Shaft
       const screwY0 = -88 + liftVis;
       const screwY1 = 50 + liftVis;
-      pushHollowFrustumY(screwY0, screwY1, 0, 0, rRoot, rRoot, 22, [156, 172, 194], [156, 172, 194], 0.7, 0, Math.PI * 2);
+      pushHollowFrustumY(screwY0, screwY1, 0, 0, rRoot, rRoot, 36, [156, 172, 194], [156, 172, 194], 0.7, 0, Math.PI * 2);
 
       // 5. TRUE SOLID 3D External Trapezoidal Thread Prisms (Outer Crest + Upper Flank + Lower Flank!)
-      const helixSegsPerTurn = 14;
+      const helixSegsPerTurn = 30;
       const dA = (Math.PI * 2) / helixSegsPerTurn;
       const crestHalfH = pVis * 0.16;
       const rootHalfH = pVis * 0.28;
@@ -829,7 +807,7 @@ export default function App() {
       const headY0 = screwY1;
       const headY1 = screwY1 + 26;
       const rHead = rCrest + 5.5;
-      pushHollowFrustumY(headY0, headY1, 0, 0, rHead, rHead, 22, [96, 128, 174], [96, 128, 174], 0.62, 0, Math.PI * 2);
+      pushHollowFrustumY(headY0, headY1, 0, 0, rHead, rHead, 36, [96, 128, 174], [96, 128, 174], 0.62, 0, Math.PI * 2);
 
       const handleY = (headY0 + headY1) * 0.5;
       const handleAngle = animRef.current.theta;
@@ -838,8 +816,8 @@ export default function App() {
       pushLeverBar(handleY, handleAngle, 108, 134, 6.8, [226, 134, 52]);
 
       const capY0 = headY1;
-      pushHollowFrustumY(capY0, capY0 + 4, 0, 0, rHead * 0.85, rHead * 0.85, 20, [212, 168, 78], [212, 168, 78], 0.65, 0, Math.PI * 2);
-      pushHollowFrustumY(capY0 + 4, capY0 + 18, 0, 0, rHead + 12, rHead + 15, 24, [74, 88, 108], [74, 88, 108], 0.45, 0, Math.PI * 2);
+      pushHollowFrustumY(capY0, capY0 + 4, 0, 0, rHead * 0.85, rHead * 0.85, 32, [212, 168, 78], [212, 168, 78], 0.65, 0, Math.PI * 2);
+      pushHollowFrustumY(capY0 + 4, capY0 + 18, 0, 0, rHead + 12, rHead + 15, 40, [74, 88, 108], [74, 88, 108], 0.45, 0, Math.PI * 2);
 
       items.sort((a, b) => b.depth - a.depth);
       for (const f of items) {
@@ -849,13 +827,7 @@ export default function App() {
           ctx.lineTo(f.pts[k].sx, f.pts[k].sy);
         }
         ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.8;
-          ctx.stroke();
-        }
+        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
       }
 
       if (p.showForces && !p.pureMode) {

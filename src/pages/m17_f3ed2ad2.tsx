@@ -18,6 +18,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
 
 // ============================================================================
 // 1. 机构常量与运动学解算（严格阿克曼转向几何 + 标准渐开线/齿条节圆啮合）
@@ -378,12 +379,9 @@ function drawLayerFaces(
     ctx.moveTo(proj[0].x, proj[0].y);
     for (let j = 1; j < proj.length; j++) ctx.lineTo(proj[j].x, proj[j].y);
     ctx.closePath();
-    ctx.fillStyle = shadeRGB(f.color, f.pts, f.metalness ?? 0.35, f.isCutFace);
-    ctx.fill();
-    ctx.strokeStyle = f.stroke ?? (isDark ? "rgba(15,23,42,0.48)" : "rgba(15,23,42,0.28)");
-    ctx.lineWidth = 0.85;
-    ctx.lineJoin = "round";
-    ctx.stroke();
+    const fill = shadeRGB(f.color, f.pts, f.metalness ?? 0.35, f.isCutFace);
+    const stroke = f.stroke ?? (isDark ? "rgba(15,23,42,0.34)" : "rgba(15,23,42,0.18)");
+    fillAndSealFace(ctx, fill, stroke, 0.72);
     ctx.restore();
   }
 }
@@ -412,7 +410,7 @@ function pushWheelAssembly(
   const tireHalfW = 14;
   const tireOuterR = 46;
   const rimR = 30;
-  const segs = 20;
+  const segs = 32;
 
   // 轮胎轴向沿局部 X 轴（左右宽 28mm，半径 46mm）
   const xIn = hubX - tireHalfW;
@@ -428,8 +426,8 @@ function pushWheelAssembly(
   const discPtsOut: Vec3[] = [];
   const axleIn: Vec3[] = [];
   const axleOut: Vec3[] = [];
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     discPtsIn.push(localToWorld(discX - 2.2, ca * 24, sa * 24));
@@ -850,12 +848,13 @@ export default function RackAndPinionSteeringPage() {
             </div>
           )}
         </div>
+      </Section>
 
-        {/* 方向盘手动打舵与快捷满舵控制条 */}
-        {!pureMode && (
+      {/* 方向盘手动打舵与快捷满舵控制条 */}
+      {!pureMode && (
+        <Section heading="转向舵角与参数调节" caption="拖动方向盘转角或调整模数/齿数，左侧 3D 啮合与阿克曼转角实时同步">
           <div
             style={{
-              marginTop: 14,
               padding: "14px 16px",
               borderRadius: 12,
               border: `1px solid ${theme.border.default}`,
@@ -969,8 +968,8 @@ export default function RackAndPinionSteeringPage() {
               </div>
             </div>
           </div>
-        )}
-      </Section>
+        </Section>
+      )}
 
       {/* 实时关键指标 + 联动曲线 + 原理速查（纯净模式下隐藏） */}
       {!pureMode && (
@@ -1081,13 +1080,8 @@ function renderSteering3D(
   showAnnotations: boolean,
   isDark: boolean
 ) {
-  // 清空背景并绘制柔和工作室渐变背光与工程网格
-  ctx.clearRect(0, 0, w, h);
-  const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.48, 24, w * 0.5, h * 0.52, Math.max(w, h) * 0.65);
-  bgGrad.addColorStop(0, isDark ? "#152136" : "#ffffff");
-  bgGrad.addColorStop(1, isDark ? "#090e18" : "#e8eef6");
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, w, h);
+  // 清空背景并绘制统一影棚径向背光与工程网格
+  drawStudioBackdrop(ctx, w, h, isDark);
 
   const project = makeProjector(cam, w, h);
 
@@ -1232,7 +1226,7 @@ function renderSteering3D(
   const pinionRot = -kin.steerDeg * DEG; // 右转(CW)为负数学角
 
   // 齿根圆柱本体
-  pushExtrudedPoly(layer2, makeCirclePoly(0, r, rRoot, Math.max(20, teethZ * 2)), -14, 7.5, pinionCol, {
+  pushExtrudedPoly(layer2, makeCirclePoly(0, r, rRoot, Math.max(32, teethZ * 3)), -14, 7.5, pinionCol, {
     metalness: 0.55,
   });
   // 小齿轮逐个独立轮齿（θ=0 时齿槽正对 -π/2，轮齿中心在 -π/2 + (i + 0.5)*dTheta）
@@ -1249,7 +1243,7 @@ function renderSteering3D(
     pushExtrudedPoly(layer2, poly, -13.5, 7, pinionCol, { metalness: 0.62 });
   }
   // 小齿轮中心定位阶台
-  pushExtrudedPoly(layer2, makeCirclePoly(0, r, Math.max(4.5, rRoot * 0.52), 14), 7, 8, [220, 232, 246], {
+  pushExtrudedPoly(layer2, makeCirclePoly(0, r, Math.max(4.5, rRoot * 0.52), 24), 7, 8, [220, 232, 246], {
     metalness: 0.7,
   });
 
@@ -1375,7 +1369,7 @@ function renderSteering3D(
   if (!isMeshCloseUp) {
     const layer4: Face3D[] = [];
     const shaftR = Math.max(4.5, Math.min(8, r * 0.32));
-    pushExtrudedPoly(layer4, makeCirclePoly(0, r, shaftR, 14), 20, 38, [186, 198, 214], {
+    pushExtrudedPoly(layer4, makeCirclePoly(0, r, shaftR, 24), 20, 38, [186, 198, 214], {
       metalness: 0.68,
     });
 

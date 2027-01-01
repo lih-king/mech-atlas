@@ -18,6 +18,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { fillAndSealFace } from "../render3d";
 
 // ============================================================================
 // 1. 单片摩擦离合器物理与动力学模型
@@ -354,12 +355,9 @@ function drawLayerFaces(
     ctx.moveTo(proj[0].x, proj[0].y);
     for (let j = 1; j < proj.length; j++) ctx.lineTo(proj[j].x, proj[j].y);
     ctx.closePath();
-    ctx.fillStyle = shadeRGB(f.color, f.pts, f.metalness ?? 0.4, f.isCutFace);
-    ctx.fill();
-    ctx.strokeStyle = f.stroke ?? (isDark ? "rgba(15,23,42,0.45)" : "rgba(15,23,42,0.24)");
-    ctx.lineWidth = 0.75;
-    ctx.lineJoin = "round";
-    ctx.stroke();
+    const fill = shadeRGB(f.color, f.pts, f.metalness ?? 0.4, f.isCutFace);
+    const stroke = f.stroke ?? (isDark ? "rgba(15,23,42,0.32)" : "rgba(15,23,42,0.16)");
+    fillAndSealFace(ctx, fill, stroke, 0.7);
     ctx.restore();
   }
 }
@@ -696,12 +694,13 @@ export default function SinglePlateClutchPage() {
             </div>
           )}
         </div>
+      </Section>
 
-        {/* 离合踏板行程与工况参数面板 */}
-        {!pureMode && (
+      {/* 离合踏板行程与工况参数面板 */}
+      {!pureMode && (
+        <Section heading="离合踏板与工况参数" caption="拖动踏板行程切换完全接合 / 半联动滑磨 / 彻底分离">
           <div
             style={{
-              marginTop: 14,
               padding: "14px 16px",
               borderRadius: 12,
               border: `1px solid ${theme.border.default}`,
@@ -819,8 +818,8 @@ export default function SinglePlateClutchPage() {
               </div>
             </div>
           </div>
-        )}
-      </Section>
+        </Section>
+      )}
 
       {/* 实时指标 + 联动曲线 + 工程公式 */}
       {!pureMode && (
@@ -1197,7 +1196,7 @@ function renderClutch3D(
       });
     }
     // 外围可半剖壳体筒壁段（严格位于 R ∈ [106, 113]，完全包覆在摩擦盘外侧零穿模）
-    pushAxialAnnulus(f, xDiscA, xDiscB, 106, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xDiscA, xDiscB, 106, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.52,
     });
@@ -1207,20 +1206,20 @@ function renderClutch3D(
   const buildLayer2 = (): Face3D[] => {
     const f: Face3D[] = [];
     // 中心从动轴段
-    pushAxialAnnulus(f, xPressA, xPressB, 0, 15, 14, rotOut, shaftOutCol, {
+    pushAxialAnnulus(f, xPressA, xPressB, 0, 15, 22, rotOut, shaftOutCol, {
       metalness: 0.62,
       stripeEvery: 5,
       stripeColor: [236, 246, 252],
     });
     // 厚重铸铁压盘环（可半剖以便侧视看清摩擦界面）
-    pushAxialAnnulus(f, xPressA, xPressB, 62, 103, 28, rotIn, pressCol, {
+    pushAxialAnnulus(f, xPressA, xPressB, 62, 103, 40, rotIn, pressCol, {
       cutaway,
       metalness: 0.52,
       stripeEvery: 7,
       stripeColor: [182, 194, 212],
     });
     // 壳体筒壁段
-    pushAxialAnnulus(f, xPressA, xPressB, 106, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xPressA, xPressB, 106, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.52,
     });
@@ -1328,7 +1327,7 @@ function renderClutch3D(
       });
     }
     // 壳体筒壁段
-    pushAxialAnnulus(f, xDiaphA, xDiaphB, 106, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xDiaphA, xDiaphB, 106, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.52,
     });
@@ -1338,11 +1337,11 @@ function renderClutch3D(
   const buildLayer4 = (): Face3D[] => {
     const f: Face3D[] = [];
     // 中心从动轴段
-    pushAxialAnnulus(f, xCoverA, xCoverB, 0, 15, 14, rotOut, shaftOutCol, {
+    pushAxialAnnulus(f, xCoverA, xCoverB, 0, 15, 22, rotOut, shaftOutCol, {
       metalness: 0.62,
     });
     // 离合器盖后端冲压法兰（中间留 R=48 大孔让分离轴承通过）
-    pushAxialAnnulus(f, xCoverA, xCoverB, 48, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xCoverA, xCoverB, 48, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.55,
       stripeEvery: 7,
@@ -1354,11 +1353,11 @@ function renderClutch3D(
   const buildLayer5 = (): Face3D[] => {
     const f: Face3D[] = [];
     // 中心从动轴段
-    pushAxialAnnulus(f, xBearA, xBearB, 0, 15, 14, rotOut, shaftOutCol, {
+    pushAxialAnnulus(f, xBearA, xBearB, 0, 15, 22, rotOut, shaftOutCol, {
       metalness: 0.62,
     });
     // 分离轴承（不随飞轮高速公转，仅在导套上轴向滑动）
-    pushAxialAnnulus(f, xBearA, xBearB, 22, 42, 20, 0, bearingCol, {
+    pushAxialAnnulus(f, xBearA, xBearB, 22, 42, 32, 0, bearingCol, {
       metalness: 0.72,
       stripeEvery: 5,
       stripeColor: [148, 160, 178],

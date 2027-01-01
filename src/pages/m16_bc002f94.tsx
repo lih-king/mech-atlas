@@ -12,6 +12,8 @@ import {
   Table,
   Text,
   Toggle,
+  fillAndSealFace,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -108,31 +110,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.5): string {
-  const lx = 0.45;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.45 + uy * 0.35 - uz * 0.82)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -633,16 +611,16 @@ export default function App() {
         }
       };
 
-      // 1. Solid Inner Ring
-      pushRingZ(-halfB, halfB, rBore, rInnerOuter, 36, [152, 168, 192], [218, 128, 60], 0.72, 0, Math.PI * 2, innerRot, true, "cyan", 1);
+      // 1. High-Res Solid Inner Ring (64 segments for precision ground steel finish)
+      pushRingZ(-halfB, halfB, rBore, rInnerOuter, 64, [152, 168, 192], [218, 128, 60], 0.72, 0, Math.PI * 2, innerRot, p.driveMode === "inner", "cyan", 1);
 
-      // 2. Solid Outer Ring (with cutaway option)
+      // 2. High-Res Solid Outer Ring (64 segments, marker only shown when outer ring rotates)
       const outerStart = p.cutaway ? 1.52 : 0;
       const outerEnd = p.cutaway ? Math.PI * 2 - 0.18 : Math.PI * 2;
-      pushRingZ(-halfB, halfB, rOuterInner, rOuter, 40, [118, 136, 164], [224, 130, 56], 0.65, outerStart, outerEnd, outerRot, true, "amber", 1);
+      pushRingZ(-halfB, halfB, rOuterInner, rOuter, 64, [118, 136, 164], [224, 130, 56], 0.65, outerStart, outerEnd, outerRot, p.driveMode === "outer", "amber", 1);
 
       // 3. TRUE SOLID 3D Stamped Wavy Ribbon Cage (Extruded Z thickness + Outer Rim + Inner Rim + Rivets!)
-      const cageSegs = p.Z * 8;
+      const cageSegs = p.Z * 12;
       const cageRIn = rPitch - 4.4;
       const cageROut = rPitch + 4.4;
       const stripThick = 2.6; // Real extruded 3D metal thickness!
@@ -769,21 +747,13 @@ export default function App() {
 
       for (const item of items) {
         if (item.kind === "face") {
-          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = item.alpha;
           ctx.beginPath();
           ctx.moveTo(item.pts[0].sx, item.pts[0].sy);
           for (let i = 1; i < item.pts.length; i++) {
             ctx.lineTo(item.pts[i].sx, item.pts[i].sy);
           }
           ctx.closePath();
-          ctx.fillStyle = item.fill;
-          ctx.fill();
-          if (item.stroke) {
-            ctx.strokeStyle = item.stroke;
-            ctx.lineWidth = item.lineWidth ?? 0.8;
-            ctx.stroke();
-          }
-          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = 1;
+          fillAndSealFace(ctx, item.fill, item.stroke, item.lineWidth ?? 0.8, item.alpha ?? 1);
         } else if (item.kind === "ball") {
           const grad = ctx.createRadialGradient(item.sx - item.r * 0.34, item.sy - item.r * 0.36, item.r * 0.08, item.sx, item.sy, item.r);
           if (p.showForces && item.loadRatio > 0.08) {
@@ -911,7 +881,7 @@ export default function App() {
         drawCallout(-74, 68, 12, 16, 40, p.driveMode === "outer" ? "外圈（主动旋转）" : "外圈（固定支承）", "#fbbf24");
         drawCallout(-42, 34, 18, 16, 86, p.driveMode === "inner" ? "内圈（主动旋转）" : "内圈（固定轴颈）", "#38bdf8");
         drawCallout(58, 46, 8, cssW - 166, 40, "实心冲压浪形保持架 (ωc)", "#eab308");
-        drawCallout(68, -28, 0, cssW - 174, cssH - 64, "底部承载区钢球 (Qmax)", "#f87171");
+        drawCallout(0, -rPitch, 0, cssW - 174, cssH - 64, "底部承载区钢球 (Qmax)", "#f87171");
         if (p.dustShield) {
           drawCallout(-54, -54, halfB - 2, 16, cssH - 64, "ZZ 端面防尘盖", "#cbd5e1");
         }
@@ -1010,6 +980,7 @@ export default function App() {
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
+              onDoubleClick={resetCamera}
               style={{
                 width: "100%",
                 height: "100%",

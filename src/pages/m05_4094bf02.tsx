@@ -7,6 +7,10 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  drawStudioCallout,
+  fillAndSealFace,
+  shadeStudioMetal,
   useEffect,
   useGrokTheme,
   useRef,
@@ -27,6 +31,7 @@ type Face = {
   color: RGB;
   alpha: number;
   cut?: boolean;
+  capBias?: number;
 };
 
 type Mesh = {
@@ -228,27 +233,75 @@ function addCap(
   alpha: number,
   cut = false,
 ): void {
-  if (!hole) {
-    let cx = 0;
-    let cy = 0;
-    for (const q of outer) {
-      cx += q.x;
-      cy += q.y;
+  let cx = 0;
+  let cy = 0;
+  for (const q of outer) {
+    cx += q.x;
+    cy += q.y;
+  }
+  cx /= outer.length;
+  cy /= outer.length;
+
+  let rOuterMin = Infinity;
+  for (const q of outer) {
+    const d = Math.hypot(q.x - cx, q.y - cy);
+    if (d < rOuterMin) rOuterMin = d;
+  }
+
+  let rHoleMax = 0;
+  if (hole && hole.length >= 3) {
+    for (const q of hole) {
+      const d = Math.hypot(q.x - cx, q.y - cy);
+      if (d > rHoleMax) rHoleMax = d;
     }
-    const c = { x: cx / outer.length, y: cy / outer.length };
+  }
+
+  const pushTriBand = (ringOut: V2[], ringIn: V2[]) => {
+    const tris = zipper(ringOut, ringIn);
+    for (const t of tris) {
+      const ordered = front ? t : [t[0], t[2], t[1]];
+      faces.push({ p: ordered.map((q) => lift(q, z)), color, alpha, cut, capBias: 0.22 });
+    }
+  };
+
+  if (!hole) {
+    if (rOuterMin > 2.2) {
+      const midR = rOuterMin * 0.94;
+      const midRing = circle(midR, Math.max(24, Math.min(72, outer.length))).map((q) => ({
+        x: q.x + cx,
+        y: q.y + cy,
+      }));
+      pushTriBand(outer, midRing);
+      const c = { x: cx, y: cy };
+      for (let i = 0; i < midRing.length; i++) {
+        const a = midRing[i];
+        const b = midRing[(i + 1) % midRing.length];
+        const tri = front ? [c, a, b] : [c, b, a];
+        faces.push({ p: tri.map((q) => lift(q, z)), color, alpha, cut, capBias: 0.22 });
+      }
+      return;
+    }
+    const c = { x: cx, y: cy };
     for (let i = 0; i < outer.length; i++) {
       const a = outer[i];
       const b = outer[(i + 1) % outer.length];
       const tri = front ? [c, a, b] : [c, b, a];
-      faces.push({ p: tri.map((q) => lift(q, z)), color, alpha, cut });
+      faces.push({ p: tri.map((q) => lift(q, z)), color, alpha, cut, capBias: 0.22 });
     }
     return;
   }
-  const tris = zipper(outer, hole);
-  for (const t of tris) {
-    const ordered = front ? t : [t[0], t[2], t[1]];
-    faces.push({ p: ordered.map((q) => lift(q, z)), color, alpha, cut });
+
+  // Subdivide wide annular gear faces so tooth cap centroids stay local to each tooth (zero flank bleed!)
+  if (rOuterMin > rHoleMax * 1.24) {
+    const rootRingR = Math.max(rHoleMax * 1.08, rOuterMin * 0.96);
+    const nMid = Math.max(36, Math.min(96, Math.round(outer.length / 3)));
+    const midRing = circle(rootRingR, nMid).map((q) => ({ x: q.x + cx, y: q.y + cy }));
+    pushTriBand(outer, midRing);
+    pushTriBand(midRing, hole);
+    return;
   }
+
+  pushTriBand(outer, hole);
 }
 
 function addWall(
@@ -651,13 +704,13 @@ export default function App() {
 
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
-      ctx.clearRect(0, 0, w, h);
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, "#101a2c");
-      bg.addColorStop(1, "#0a1220");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = "rgba(120, 160, 210, 0.08)";
+      drawStudioBackdrop(ctx, w, h, true, {
+        cx: w * 0.5,
+        cy: h * 0.84,
+        rx: Math.min(w, h) * 0.34,
+        ry: Math.min(w, h) * 0.09,
+      });
+      ctx.strokeStyle = "rgba(120, 160, 210, 0.065)";
       ctx.lineWidth = 1;
       for (let x = 0; x < w; x += 28) {
         ctx.beginPath();
@@ -794,7 +847,8 @@ export default function App() {
         for (const p of vp) z += p.z;
         z /= vp.length;
         const n = faceNormal(vp);
-        return { f, vp, z, n };
+        const sortZ = z + (f.capBias && n.z > 0.08 ? f.capBias * n.z : 0);
+        return { f, vp, z: sortZ, n };
       });
       drawn.sort((a, b2) => a.z - b2.z);
 
@@ -810,14 +864,11 @@ export default function App() {
           else ctx.lineTo(x, y);
         });
         ctx.closePath();
-        ctx.globalAlpha = item.f.alpha;
-        ctx.fillStyle = shade(item.f.color, item.n, light);
-        ctx.fill();
-        ctx.strokeStyle = shade(item.f.color, item.n, light);
-        ctx.lineWidth = 0.7;
-        ctx.stroke();
+        const col = shadeStudioMetal(item.f.color, item.n.x, item.n.y, item.n.z, 0.44, true);
+        fillAndSealFace(ctx, col, undefined, undefined, item.f.alpha);
       }
-      ctx.globalAlpha = 1;
+      void shade;
+      void light;
 
       const proj = (p: V3) => project(p, cam, cx, cy, scale);
 
@@ -916,47 +967,36 @@ export default function App() {
           ctx.stroke();
         }
 
-        const callouts: Array<{ text: string; at: V3; lx: number; ly: number; color: string }> = [
-          { text: "太阳轮 S  zₛ=" + zsN, at: { x: 0, y: 0, z: zGear1 }, lx: 16, ly: h - 28, color: "#ffd36a" },
+        const callouts: Array<{ text: string; at: V3; lx: number; ly: number; color: string; align: "left" | "right" }> = [
+          { text: "太阳轮 S  zₛ=" + zsN, at: { x: 0, y: 0, z: zGear1 }, lx: 14, ly: h - 52, color: "#ffd36a", align: "left" },
           {
             text: "行星轮 P  zₚ=" + zpN,
             at: { x: pcx, y: pcy, z: zGear1 },
-            lx: w - 16,
+            lx: w - 14,
             ly: 28,
-            color: "#7ef0e6",
+            color: "#5eead4",
+            align: "right",
           },
           {
             text: "内齿圈 R  zᵣ=" + zrN,
             at: { x: (zrN / 2 + 2) * Math.cos(2.4), y: (zrN / 2 + 2) * Math.sin(2.4), z: 0 },
-            lx: 16,
+            lx: 14,
             ly: 28,
-            color: "#9ec4f0",
+            color: "#93c5fd",
+            align: "left",
           },
           {
             text: st.hideCarrier ? "行星架 H（已隐藏）" : "行星架 H",
             at: { x: rc * 0.45 * Math.cos(kin.thH + 2.1), y: rc * 0.45 * Math.sin(kin.thH + 2.1), z: zArm1 },
-            lx: w - 16,
-            ly: h - 28,
-            color: "#e6edf5",
+            lx: w - 14,
+            ly: h - 52,
+            color: "#e2e8f0",
+            align: "right",
           },
         ];
-        ctx.font = "12px sans-serif";
         for (const c of callouts) {
           const p = proj(c.at);
-          const right = c.lx > w / 2;
-          ctx.strokeStyle = c.color;
-          ctx.fillStyle = c.color;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(c.lx + (right ? -6 : 6), c.ly);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.textAlign = right ? "right" : "left";
-          ctx.textBaseline = "middle";
-          ctx.fillText(c.text, c.lx, c.ly);
+          drawStudioCallout(ctx, w, h, c.lx, c.ly, c.text, c.color, true, { x: p.x, y: p.y }, c.align);
         }
       }
 
@@ -1008,42 +1048,64 @@ export default function App() {
       width="wide"
       lang="zh-Hans"
     >
-      <Section heading="三维模型">
+      <Section
+        heading="三维行星轮系实验台"
+        actions={
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <Button
+              label={running ? "暂停运转" : "继续运转"}
+              variant="primary"
+              icon="play"
+              onClick={() => setRunning((r) => !r)}
+            />
+            <Button
+              label="复位视角"
+              variant="quiet"
+              icon="refresh"
+              onClick={() => {
+                applyView("iso");
+                setTransRing(false);
+                setHideCarrier(false);
+              }}
+            />
+          </div>
+        }
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+          <Segmented<ViewId>
+            value={view}
+            onChange={applyView}
+            options={[
+              { value: "iso", label: "3D 轴测" },
+              { value: "front", label: "正面啮合" },
+              { value: "side", label: "侧面分层" },
+              { value: "cut", label: "透视剖开" },
+            ]}
+          />
+          <div style={{ display: "flex", gap: 6 }}>
+            <Button
+              label="放大"
+              variant="quiet"
+              onClick={() => {
+                camTarget.current.zoom = Math.min(2.6, camTarget.current.zoom * 1.15);
+              }}
+            />
+            <Button
+              label="缩小"
+              variant="quiet"
+              onClick={() => {
+                camTarget.current.zoom = Math.max(0.55, camTarget.current.zoom / 1.15);
+              }}
+            />
+          </div>
+        </div>
         <div ref={wrapRef} style={{ width: "100%" }}>
           <canvas
             ref={canvasRef}
             style={{ display: "block", width: "100%", borderRadius: 12, touchAction: "none", cursor: "grab" }}
           />
         </div>
-        <div style={views}>
-          <Button label="3D 轴测" variant={view === "iso" ? "primary" : "quiet"} onClick={() => applyView("iso")} />
-          <Button label="正面啮合" variant={view === "front" ? "primary" : "quiet"} onClick={() => applyView("front")} />
-          <Button label="侧面分层" variant={view === "side" ? "primary" : "quiet"} onClick={() => applyView("side")} />
-          <Button label="透视剖开" variant={view === "cut" ? "primary" : "quiet"} onClick={() => applyView("cut")} />
-          <Button
-            label="放大"
-            onClick={() => {
-              camTarget.current.zoom = Math.min(2.6, camTarget.current.zoom * 1.15);
-            }}
-          />
-          <Button
-            label="缩小"
-            onClick={() => {
-              camTarget.current.zoom = Math.max(0.55, camTarget.current.zoom / 1.15);
-            }}
-          />
-          <Button
-            label="复位"
-            icon="refresh"
-            onClick={() => {
-              applyView("iso");
-              setTransRing(false);
-              setHideCarrier(false);
-            }}
-          />
-        </div>
         <div style={toggles}>
-          <Toggle label="动态运转" value={running} onChange={setRunning} />
           <Toggle label="3D 部位与参数标注" value={labels} onChange={setLabels} />
           <Toggle label="隐藏行星架" value={hideCarrier} onChange={setHideCarrier} />
           <Toggle label="半透明内齿圈" value={transRing} onChange={setTransRing} />

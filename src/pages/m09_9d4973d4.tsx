@@ -12,6 +12,8 @@ import {
   Table,
   Text,
   Toggle,
+  fillAndSealFace,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -109,31 +111,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
-  const lx = 0.46;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.5 + uy * 0.3 - uz * 0.8)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -735,11 +713,11 @@ export default function App() {
         pushBox(-178, -168, 26, 30, bz - 4, bz + 4, [186, 196, 212], 0.65);
         pushBox(166, 176, 24, 28, bz - 4, bz + 4, [186, 196, 212], 0.65);
       }
-      pushHollowCylinderX(-193, -190, rScrewRoot * 0.72, 22, 16, [192, 152, 88], [192, 152, 88], 0.58);
-      pushHollowCylinderX(186, 189, rScrewRoot * 0.68, 20, 16, [192, 152, 88], [192, 152, 88], 0.58);
+      pushHollowCylinderX(-193, -190, rScrewRoot * 0.72, 22, 32, [192, 152, 88], [192, 152, 88], 0.58);
+      pushHollowCylinderX(186, 189, rScrewRoot * 0.68, 20, 32, [192, 152, 88], [192, 152, 88], 0.58);
 
       // 3. Motor Input Journal + Rotating Keyway Indicator
-      pushCylinderX(-224, -193, rScrewRoot * 0.68, 16, [188, 202, 220], 0.68, true);
+      pushCylinderX(-224, -193, rScrewRoot * 0.68, 30, [188, 202, 220], 0.68, true);
       const keyAng = animRef.current.theta;
       const ky = Math.sin(keyAng) * (rScrewRoot * 0.68);
       const kz = Math.cos(keyAng) * (rScrewRoot * 0.68);
@@ -760,12 +738,12 @@ export default function App() {
       });
 
       // 4. Solid Hardened Steel Screw Core Shaft (with closed ends!)
-      pushCylinderX(-156, 156, rScrewRoot, 22, [166, 180, 200], 0.68, true);
+      pushCylinderX(-156, 156, rScrewRoot, 36, [166, 180, 200], 0.68, true);
 
       // 5. TRUE SOLID 3D Helical Thread Ridges (Crest + Left Flank + Right Flank connecting rScrewRoot -> rScrewCrest!)
       const visualPitch = clamp(p.lead * 1.45, 7.5, 22);
       const totalScrewLen = 304;
-      const numHelixSteps = Math.min(220, Math.round((totalScrewLen / visualPitch) * 12));
+      const numHelixSteps = Math.min(420, Math.round((totalScrewLen / visualPitch) * 24));
       const dTheta = ((totalScrewLen / visualPitch) * Math.PI * 2) / numHelixSteps;
       const dxStep = totalScrewLen / numHelixSteps;
       const crestHalfW = visualPitch * 0.16;
@@ -855,10 +833,10 @@ export default function App() {
       const nutColor: [number, number, number] = [66, 122, 198];
       const cutColor: [number, number, number] = [218, 124, 58];
 
-      pushHollowCylinderX(nutX0, nutX1, rNutInner, rNutOuter, 24, nutColor, cutColor, 0.58, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX0 - 9, nutX0, rNutInner, rFlange, 24, [82, 138, 212], cutColor, 0.58, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX0 - 11.5, nutX0 - 9, rScrewCrest + 0.6, rNutInner + 1.5, 18, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX1, nutX1 + 2.5, rScrewCrest + 0.6, rNutInner + 1.5, 18, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0, nutX1, rNutInner, rNutOuter, 40, nutColor, cutColor, 0.58, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0 - 9, nutX0, rNutInner, rFlange, 40, [82, 138, 212], cutColor, 0.58, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0 - 11.5, nutX0 - 9, rScrewCrest + 0.6, rNutInner + 1.5, 32, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX1, nutX1 + 2.5, rScrewCrest + 0.6, rNutInner + 1.5, 32, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
 
       // 7. TRUE 3D Cylindrical External Return Tube + Recirculating Chrome Steel Balls
       const activeBallsCount = Math.round(p.turns * 10);
@@ -871,9 +849,9 @@ export default function App() {
       const tubeEndX = nutX + activeSpan * 0.48;
       const tubeArchR = rNutOuter + 8.5;
 
-      // Solid 3D 6-sided tubular return arch (semi-translucent brass glass tube so balls inside stay visible!)
-      const tubeSegs = 12;
-      const tubeSides = 6;
+      // Solid 3D 12-sided tubular return arch (semi-translucent brass glass tube so balls inside stay visible!)
+      const tubeSegs = 20;
+      const tubeSides = 12;
       const tubeR = rBall + 1.3;
       const saT = Math.sin(tubeAngle);
       const caT = Math.cos(tubeAngle);
@@ -958,21 +936,13 @@ export default function App() {
 
       for (const item of items) {
         if (item.kind === "face") {
-          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = item.alpha;
           ctx.beginPath();
           ctx.moveTo(item.pts[0].sx, item.pts[0].sy);
           for (let k = 1; k < item.pts.length; k++) {
             ctx.lineTo(item.pts[k].sx, item.pts[k].sy);
           }
           ctx.closePath();
-          ctx.fillStyle = item.fill;
-          ctx.fill();
-          if (item.stroke) {
-            ctx.strokeStyle = item.stroke;
-            ctx.lineWidth = item.lineWidth ?? 0.8;
-            ctx.stroke();
-          }
-          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = 1;
+          fillAndSealFace(ctx, item.fill, item.stroke, item.lineWidth ?? 0.8, item.alpha ?? 1);
         } else {
           const grad = ctx.createRadialGradient(
             item.sx - item.r * 0.32,

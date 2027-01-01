@@ -1,8 +1,33 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { findMechanism, loadVisited, padNum, saveVisited } from "./catalog";
+import { GrokThemeProvider, type ThemeKind, type WorkbenchMode } from "./kit";
 import { hrefFor, parseRoute, type Route } from "./routing";
 import { Detail } from "./views/Detail";
 import { Overview } from "./views/Overview";
+
+const THEME_STORAGE_KEY = "mech-atlas:theme";
+const WORKBENCH_STORAGE_KEY = "mech-atlas:workbench";
+
+function loadInitialTheme(): ThemeKind {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") return saved;
+    if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) return "dark";
+  } catch {
+    // ignore
+  }
+  return "light";
+}
+
+function loadInitialWorkbench(): WorkbenchMode {
+  try {
+    const saved = window.localStorage.getItem(WORKBENCH_STORAGE_KEY);
+    if (saved === "split" || saved === "stack") return saved;
+  } catch {
+    // ignore
+  }
+  return "split";
+}
 
 export default function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute());
@@ -11,6 +36,37 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [visited, setVisited] = useState<Set<number>>(() => loadVisited());
+  const [themeMode, setThemeMode] = useState<ThemeKind>(() => loadInitialTheme());
+  const [workbenchMode, setWorkbenchMode] = useState<WorkbenchMode>(() => loadInitialWorkbench());
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = themeMode;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", themeMode === "dark" ? "#0b111d" : "#13293d");
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // ignore
+    }
+  }, [themeMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORKBENCH_STORAGE_KEY, workbenchMode);
+    } catch {
+      // ignore
+    }
+  }, [workbenchMode]);
+
+  const toggleTheme = useCallback(() => {
+    setThemeMode((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+
+  const toggleWorkbench = useCallback(() => {
+    setWorkbenchMode((prev) => (prev === "split" ? "stack" : "split"));
+  }, []);
 
   useEffect(() => {
     let lastKey = "";
@@ -66,33 +122,55 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app-shell">
-      {route.view === "overview" ? (
-        <>
-          <header className="app-top">
-            <a href={hrefFor({ view: "overview" })} className="brand">
-              3D 机械设计交互图鉴
-            </a>
-            <span className="app-top-meta">23 讲 · 可交互三维实验台</span>
-          </header>
-          <Overview
-            query={query}
-            category={category}
+    <GrokThemeProvider mode={themeMode} workbench={workbenchMode}>
+      <div className="app-shell">
+        {route.view === "overview" ? (
+          <>
+            <header className="app-top">
+              <div className="app-top-brand">
+                <a href={hrefFor({ view: "overview" })} className="brand">
+                  <span className="brand-mark" aria-hidden="true">
+                    ⚙
+                  </span>
+                  <span>3D 机械设计交互图鉴</span>
+                </a>
+                <span className="app-top-meta">MECH-ATLAS · 23 讲三维实验台</span>
+              </div>
+              <div className="app-top-actions">
+                <button
+                  type="button"
+                  className="top-theme-btn"
+                  onClick={toggleTheme}
+                  title={themeMode === "dark" ? "切换为清爽浅色蓝图" : "切换为深色 CAD 工作站"}
+                >
+                  <span aria-hidden="true">{themeMode === "dark" ? "☀" : "☾"}</span>
+                  <span>{themeMode === "dark" ? "浅色蓝图" : "深色工作站"}</span>
+                </button>
+              </div>
+            </header>
+            <Overview
+              query={query}
+              category={category}
+              visited={visited}
+              onQuery={setQuery}
+              onCategory={setCategory}
+            />
+          </>
+        ) : (
+          <Detail
+            num={route.num}
             visited={visited}
-            onQuery={setQuery}
-            onCategory={setCategory}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            drawerOpen={drawerOpen}
+            onDrawer={setDrawerOpen}
+            themeMode={themeMode}
+            onToggleTheme={toggleTheme}
+            workbenchMode={workbenchMode}
+            onToggleWorkbench={toggleWorkbench}
           />
-        </>
-      ) : (
-        <Detail
-          num={route.num}
-          visited={visited}
-          sidebarOpen={sidebarOpen}
-          onToggleSidebar={() => setSidebarOpen((v) => !v)}
-          drawerOpen={drawerOpen}
-          onDrawer={setDrawerOpen}
-        />
-      )}
-    </div>
+        )}
+      </div>
+    </GrokThemeProvider>
   );
 }

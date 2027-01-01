@@ -24,6 +24,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
+import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
 
 type SlotCount = "3" | "4" | "5" | "6" | "8";
 
@@ -409,9 +410,8 @@ export default function GenevaMechanismLab() {
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssW, cssH);
-
     const isDark = theme.kind === "dark";
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
     const blue = theme.dataviz.categorical[0];
     const yellow = theme.dataviz.categorical[1];
     const cyan = theme.dataviz.categorical[2];
@@ -670,13 +670,7 @@ export default function GenevaMechanismLab() {
         else ctx.lineTo(f.pts[i].x, f.pts[i].y);
       }
       ctx.closePath();
-      ctx.fillStyle = f.fill;
-      ctx.fill();
-      if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.lineWidth ?? 0.8;
-        ctx.stroke();
-      }
+      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
     }
 
     // ===== 可开关的 3D 关键部位与参数标注层 =====
@@ -1001,10 +995,94 @@ export default function GenevaMechanismLab() {
       width="wide"
       lang="zh-Hans"
     >
+      <Section
+        heading="3D 外槽轮实体啮合仿真"
+        caption="拨盘 + 锁止凸弧 + 圆销 + 槽轮严格分层，支持拖动旋转、滚轮缩放、双击复位"
+        actions={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <Button
+              label={playing ? "暂停运转" : "继续运转"}
+              variant="primary"
+              icon="play"
+              onClick={() => setPlaying((v) => !v)}
+            />
+            <Button label="3D 轴测" variant="quiet" onClick={() => setViewPreset(-26, 24, 1)} />
+            <Button label="俯视斜角" variant="quiet" onClick={() => setViewPreset(0, 46, 1)} />
+            <Button label="正视 2D" variant="quiet" onClick={() => setViewPreset(0, 0, 1.05)} />
+          </div>
+        }
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            marginBottom: 12,
+          }}
+        >
+          <Segmented<SlotCount>
+            value={slotStr}
+            onChange={(val: SlotCount) => setSlotStr(val)}
+            options={[
+              { value: "3", label: "3 槽" },
+              { value: "4", label: "4 槽" },
+              { value: "5", label: "5 槽" },
+              { value: "6", label: "6 槽" },
+              { value: "8", label: "8 槽" },
+            ]}
+          />
+          <Toggle
+            label="显示 3D 关键部位标注"
+            value={showLabels}
+            onChange={(v: boolean) => setShowLabels(v)}
+          />
+        </div>
+
+        <div
+          style={{
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            overflow: "hidden",
+          }}
+        >
+          <canvas
+            ref={canvas3DRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              camRef.current.dragging = true;
+              camRef.current.lastX = e.clientX;
+              camRef.current.lastY = e.clientY;
+              camRef.current.velYaw = 0;
+              camRef.current.velPitch = 0;
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (!camRef.current.dragging) return;
+              const dx = e.clientX - camRef.current.lastX;
+              const dy = e.clientY - camRef.current.lastY;
+              camRef.current.lastX = e.clientX;
+              camRef.current.lastY = e.clientY;
+              const stepYaw = dx * 0.45;
+              const stepPitch = dy * 0.4;
+              camRef.current.targetYaw += stepYaw;
+              camRef.current.targetPitch = Math.max(-60, Math.min(68, camRef.current.targetPitch + stepPitch));
+              camRef.current.velYaw = stepYaw * 0.45;
+              camRef.current.velPitch = stepPitch * 0.45;
+            }}
+            onPointerUp={() => {
+              camRef.current.dragging = false;
+            }}
+            onPointerLeave={() => {
+              camRef.current.dragging = false;
+            }}
+            onDoubleClick={() => setViewPreset(-26, 24, 1)}
+            style={{ width: "100%", height: 430, display: "block", cursor: "grab", touchAction: "none" }}
+          />
+        </div>
+      </Section>
+
       <Section heading="核心运动参数与动停比监测">
-        <Text>
-          主动拨盘以恒定角速度 ω₁ 连续旋转，圆销进入槽口时推动槽轮间歇分度，脱出后由拨盘锁止凸弧嵌入槽轮凹弧实现刚性定位停歇。
-        </Text>
         <Metrics
           metrics={[
             {
@@ -1032,143 +1110,37 @@ export default function GenevaMechanismLab() {
         />
       </Section>
 
-      <Section
-        heading="3D 实体啮合仿真与 φ₂–ω₂–α₂ 运动曲线"
-        actions={
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button
-              label={playing ? "暂停运转" : "继续运转"}
-              variant="primary"
-              icon="play"
-              onClick={() => setPlaying((v) => !v)}
-            />
-            <Button label="3D 轴测" variant="quiet" onClick={() => setViewPreset(-26, 24, 1)} />
-            <Button label="俯视斜角" variant="quiet" onClick={() => setViewPreset(0, 46, 1)} />
-            <Button label="正视 2D" variant="quiet" onClick={() => setViewPreset(0, 0, 1.05)} />
-          </div>
-        }
-      >
+      <Section heading="槽轮运动特性曲线与参数调节" caption="在曲线上点击或拖动可逐度定位拨盘转角 φ₁">
         <div
           style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-            marginBottom: 14,
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            padding: 12,
           }}
         >
-          <Segmented<SlotCount>
-            value={slotStr}
-            onChange={(val: SlotCount) => setSlotStr(val)}
-            options={[
-              { value: "3", label: "3 槽" },
-              { value: "4", label: "4 槽" },
-              { value: "5", label: "5 槽" },
-              { value: "6", label: "6 槽" },
-              { value: "8", label: "8 槽" },
-            ]}
-          />
-          <Toggle
-            label="显示 3D 关键部位标注"
-            value={showLabels}
-            onChange={(v: boolean) => setShowLabels(v)}
+          <canvas
+            ref={chartCanvasRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              draggingChartRef.current = true;
+              scrubChart(e);
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (draggingChartRef.current) scrubChart(e);
+            }}
+            onPointerUp={() => {
+              draggingChartRef.current = false;
+            }}
+            onPointerLeave={() => {
+              draggingChartRef.current = false;
+            }}
+            style={{ width: "100%", height: 340, display: "block", cursor: "ew-resize", touchAction: "none" }}
           />
         </div>
 
-        <Grid columns={2}>
-          <div
-            style={{
-              border: `1px solid ${theme.border.default}`,
-              borderRadius: theme.radius.xl,
-              background: theme.bg.base,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: theme.font.label.fontSize,
-                fontWeight: theme.weight.semibold,
-                color: theme.text.secondary,
-                marginBottom: 6,
-              }}
-            >
-              3D 外槽轮机构（拨盘 + 锁止凸弧 + 圆销 + 槽轮严格分层）
-            </div>
-            <canvas
-              ref={canvas3DRef}
-              onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                camRef.current.dragging = true;
-                camRef.current.lastX = e.clientX;
-                camRef.current.lastY = e.clientY;
-                camRef.current.velYaw = 0;
-                camRef.current.velPitch = 0;
-              }}
-              onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (!camRef.current.dragging) return;
-                const dx = e.clientX - camRef.current.lastX;
-                const dy = e.clientY - camRef.current.lastY;
-                camRef.current.lastX = e.clientX;
-                camRef.current.lastY = e.clientY;
-                const stepYaw = dx * 0.45;
-                const stepPitch = dy * 0.4;
-                camRef.current.targetYaw += stepYaw;
-                camRef.current.targetPitch = Math.max(-60, Math.min(68, camRef.current.targetPitch + stepPitch));
-                camRef.current.velYaw = stepYaw * 0.45;
-                camRef.current.velPitch = stepPitch * 0.45;
-              }}
-              onPointerUp={() => {
-                camRef.current.dragging = false;
-              }}
-              onPointerLeave={() => {
-                camRef.current.dragging = false;
-              }}
-              onDoubleClick={() => setViewPreset(-26, 24, 1)}
-              style={{ width: "100%", height: 400, display: "block", cursor: "grab", touchAction: "none" }}
-            />
-          </div>
-
-          <div
-            style={{
-              border: `1px solid ${theme.border.default}`,
-              borderRadius: theme.radius.xl,
-              background: theme.bg.base,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: theme.font.label.fontSize,
-                fontWeight: theme.weight.semibold,
-                color: theme.text.secondary,
-                marginBottom: 6,
-              }}
-            >
-              槽轮运动特性曲线 φ₂ / ω₂ / α₂（点击或拖动定位 φ₁）
-            </div>
-            <canvas
-              ref={chartCanvasRef}
-              onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                draggingChartRef.current = true;
-                scrubChart(e);
-              }}
-              onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (draggingChartRef.current) scrubChart(e);
-              }}
-              onPointerUp={() => {
-                draggingChartRef.current = false;
-              }}
-              onPointerLeave={() => {
-                draggingChartRef.current = false;
-              }}
-              style={{ width: "100%", height: 400, display: "block", cursor: "ew-resize", touchAction: "none" }}
-            />
-          </div>
-        </Grid>
-
         <div
           style={{
-            marginTop: 16,
+            marginTop: 14,
             border: `1px solid ${theme.border.default}`,
             borderRadius: theme.radius.xl,
             background: theme.bg.base,
