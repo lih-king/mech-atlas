@@ -191,7 +191,7 @@ function makeProjector(cam: CameraState, w: number, h: number) {
   const sy = Math.sin(cam.yaw);
   const cp = Math.cos(cam.pitch);
   const sp = Math.sin(cam.pitch);
-  const baseScale = Math.min(w, h) * 0.00226 * cam.zoom;
+  const baseScale = Math.min(w, h) * 0.00212 * cam.zoom;
   const cx = w * 0.5;
   const cyScreen = h * 0.55;
   const persp = 1400;
@@ -536,7 +536,7 @@ function phaseFromSteerNorm(norm: number): number {
   return ((lo + hi) * 0.5) * twoPi;
 }
 
-// 绘制 3D 立体车轮（严格围绕各自外侧轮毂中心，互不与齿条相交；支持缓慢行进滚转角 spinRad）
+// 绘制 3D 立体车轮（严格位于主销外侧净空区：转向节套筒套在主销上，轮轴外伸至 hubX=±42，全程零穿模）
 function pushWheelAssembly(
   out: Face3D[],
   kingpinX: number,
@@ -546,7 +546,7 @@ function pushWheelAssembly(
   zCenter: number,
   spinRad = 0
 ) {
-  // 车轮中心位于主销外侧 26 mm，随转向节绕主销旋转 (-steerDeg)
+  // 随转向节绕主销中心 (kingpinX, kingpinY) 旋转 (-steerDeg)
   const rad = -steerDeg * DEG;
   const c = Math.cos(rad);
   const s = Math.sin(rad);
@@ -556,24 +556,82 @@ function pushWheelAssembly(
     zCenter + lz,
   ];
 
-  // 转向节支架连接到轮毂
-  const hubX = sideSign * 26;
-  const tireHalfW = 14;
-  const tireOuterR = 46;
-  const rimR = 30;
+  // 严格几何净空：主销轴承座最大半径 15mm，轮胎内侧位于 |lx| = 42 - 13 = 29mm（净空 14mm），永不碰撞！
+  const hubX = sideSign * 42;
+  const tireHalfW = 13;
+  const tireOuterR = 42;
+  const rimR = 27;
   const segs = 32;
   const discSegs = 24;
 
-  // 轮胎轴向沿局部 X 轴（左右宽 28mm，半径 46mm）
+  // 0. 固定主销底轴承圆柱（R=15mm）+ 青铜立柱轴套（R=9.5mm）——放进同侧深度体一起精确排序
+  const baseFlangeSegs = 20;
+  const pushFixedCyl = (rCyl: number, z0: number, z1: number, col: [number, number, number], metal: number) => {
+    const bot: Vec3[] = [];
+    const top: Vec3[] = [];
+    for (let i = 0; i < baseFlangeSegs; i++) {
+      const a = (i / baseFlangeSegs) * Math.PI * 2;
+      const x = kingpinX + Math.cos(a) * rCyl;
+      const y = kingpinY + Math.sin(a) * rCyl;
+      bot.push([x, y, z0]);
+      top.push([x, y, z1]);
+    }
+    const cTop: Vec3 = [kingpinX, kingpinY, z1];
+    const cBot: Vec3 = [kingpinX, kingpinY, z0];
+    for (let i = 0; i < baseFlangeSegs; i++) {
+      const j = (i + 1) % baseFlangeSegs;
+      out.push({ pts: [bot[i], bot[j], top[j], top[i]], color: col, metalness: metal });
+      out.push({ pts: [cTop, top[i], top[j]], color: col, metalness: metal });
+      out.push({ pts: [cBot, bot[j], bot[i]], color: col, metalness: metal * 0.85 });
+    }
+  };
+  pushFixedCyl(15, -26, -15, [94, 106, 122], 0.44);
+  pushFixedCyl(9.5, -15, -12, [208, 156, 78], 0.6);
+
+  // 0B. 套在主销立柱外部的转向节回转套筒（z ∈ [-12, +14]，随车轮同步绕主销转动，端面扇形细分）
+  const barrelR = 11.5;
+  const barrelSegs = 18;
+  const bBot: Vec3[] = [];
+  const bTop: Vec3[] = [];
+  for (let i = 0; i < barrelSegs; i++) {
+    const a = (i / barrelSegs) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    bBot.push(localToWorld(ca * barrelR, sa * barrelR, -12 - zCenter));
+    bTop.push(localToWorld(ca * barrelR, sa * barrelR, 14 - zCenter));
+  }
+  const bTopCenter = localToWorld(0, 0, 14 - zCenter);
+  const bBotCenter = localToWorld(0, 0, -12 - zCenter);
+  for (let i = 0; i < barrelSegs; i++) {
+    const j = (i + 1) % barrelSegs;
+    out.push({
+      pts: [bBot[i], bBot[j], bTop[j], bTop[i]],
+      color: [108, 126, 150],
+      metalness: 0.52,
+    });
+    out.push({
+      pts: [bTopCenter, bTop[i], bTop[j]],
+      color: [122, 140, 164],
+      metalness: 0.55,
+    });
+    out.push({
+      pts: [bBotCenter, bBot[j], bBot[i]],
+      color: [96, 112, 134],
+      metalness: 0.46,
+    });
+  }
+
+  // 轮胎轴向沿局部 X 轴（左右宽 26mm，外半径 42mm，内侧 |lx| = 29mm）
   const xIn = hubX - tireHalfW;
   const xOut = hubX + tireHalfW;
   const tireCol: [number, number, number] = [56, 62, 72];
   const treadCol: [number, number, number] = [42, 47, 56];
   const rimCol: [number, number, number] = [196, 206, 220];
-  const brakeCol: [number, number, number] = [150, 160, 174];
+  const brakeCol: [number, number, number] = [152, 162, 178];
 
-  // 轮毂与实体刹车盘（完整 24 细分闭合圆周壁 + 连接主销的实心轮轴套筒）
-  const discX = sideSign * 11;
+  // 1. 实心轮轴（从套筒外缘 ±9 伸至轮毂 ±42）+ 刹车盘（位于 ±24，半径 20，距离主销外缘仍有 7mm 净空）
+  const discX = sideSign * 24;
+  const axleStartX = sideSign * 9;
   const discPtsIn: Vec3[] = [];
   const discPtsOut: Vec3[] = [];
   const axleIn: Vec3[] = [];
@@ -582,28 +640,39 @@ function pushWheelAssembly(
     const a = (i / discSegs) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    discPtsIn.push(localToWorld(discX - 2.2, ca * 24, sa * 24));
-    discPtsOut.push(localToWorld(discX + 2.2, ca * 24, sa * 24));
-    axleIn.push(localToWorld(0, ca * 9, sa * 9));
-    axleOut.push(localToWorld(hubX, ca * 9, sa * 9));
+    discPtsIn.push(localToWorld(discX - 2.0, ca * 20, sa * 20));
+    discPtsOut.push(localToWorld(discX + 2.0, ca * 20, sa * 20));
+    axleIn.push(localToWorld(axleStartX, ca * 7.2, sa * 7.2));
+    axleOut.push(localToWorld(hubX, ca * 7.2, sa * 7.2));
   }
+  const discCenterIn = localToWorld(discX - 2.0, 0, 0);
+  const discCenterOut = localToWorld(discX + 2.0, 0, 0);
   for (let i = 0; i < discSegs; i++) {
     const j = (i + 1) % discSegs;
     out.push({
       pts: [axleIn[i], axleOut[i], axleOut[j], axleIn[j]],
-      color: [118, 130, 148],
-      metalness: 0.58,
+      color: [130, 144, 162],
+      metalness: 0.62,
     });
     out.push({
       pts: [discPtsIn[i], discPtsOut[i], discPtsOut[j], discPtsIn[j]],
-      color: [130, 140, 156],
-      metalness: 0.62,
+      color: [136, 148, 164],
+      metalness: 0.64,
+    });
+    // 刹车盘内外端面扇形三角细分（杜绝斜视角度大圆片 Z 排序穿模）
+    out.push({
+      pts: [discCenterIn, discPtsIn[j], discPtsIn[i]],
+      color: brakeCol,
+      metalness: 0.56,
+    });
+    out.push({
+      pts: [discCenterOut, discPtsOut[i], discPtsOut[j]],
+      color: brakeCol,
+      metalness: 0.56,
     });
   }
-  out.push({ pts: discPtsIn, color: brakeCol, metalness: 0.55 });
-  out.push({ pts: discPtsOut, color: brakeCol, metalness: 0.55 });
 
-  // 轮胎胎面外圈与侧面（随 spinRad 滚转）
+  // 2. 轮胎胎面外圈与侧面（随 spinRad 滚转，轮辋端面同样扇形三角细分零闪烁）
   const ringIn: Vec3[] = [];
   const ringOut: Vec3[] = [];
   const rimIn: Vec3[] = [];
@@ -617,6 +686,8 @@ function pushWheelAssembly(
     rimIn.push(localToWorld(xIn - 0.5, cy * rimR, cz * rimR));
     rimOut.push(localToWorld(xOut + 0.5, cy * rimR, cz * rimR));
   }
+  const rimCenterIn = localToWorld(xIn - 0.5, 0, 0);
+  const rimCenterOut = localToWorld(xOut + 0.5, 0, 0);
 
   for (let i = 0; i < segs; i++) {
     const j = (i + 1) % segs;
@@ -635,21 +706,29 @@ function pushWheelAssembly(
       color: tireCol,
       metalness: 0.1,
     });
+    out.push({
+      pts: [rimCenterIn, rimIn[j], rimIn[i]],
+      color: [130, 140, 154],
+      metalness: 0.5,
+    });
+    out.push({
+      pts: [rimCenterOut, rimOut[i], rimOut[j]],
+      color: rimCol,
+      metalness: 0.65,
+    });
   }
-  out.push({ pts: rimIn, color: [130, 140, 154], metalness: 0.5 });
-  out.push({ pts: rimOut, color: rimCol, metalness: 0.65 });
 
-  // 5 辐轮毂加强筋（随 spinRad 滚动，转向与行驶动感清晰可见）
+  // 3. 5 辐轮毂加强筋（随 spinRad 滚动，转向与行驶动感清晰可见）
   const spokeFaceX = sideSign > 0 ? xOut + 1.2 : xIn - 1.2;
   for (let k = 0; k < 5; k++) {
     const a = spinRad + (k / 5) * Math.PI * 2;
     const da = 0.15;
     out.push({
       pts: [
-        localToWorld(spokeFaceX, Math.cos(a - da) * 8, Math.sin(a - da) * 8),
-        localToWorld(spokeFaceX, Math.cos(a - da * 0.5) * (rimR - 3), Math.sin(a - da * 0.5) * (rimR - 3)),
-        localToWorld(spokeFaceX, Math.cos(a + da * 0.5) * (rimR - 3), Math.sin(a + da * 0.5) * (rimR - 3)),
-        localToWorld(spokeFaceX, Math.cos(a + da) * 8, Math.sin(a + da) * 8),
+        localToWorld(spokeFaceX, Math.cos(a - da) * 7.5, Math.sin(a - da) * 7.5),
+        localToWorld(spokeFaceX, Math.cos(a - da * 0.5) * (rimR - 2.5), Math.sin(a - da * 0.5) * (rimR - 2.5)),
+        localToWorld(spokeFaceX, Math.cos(a + da * 0.5) * (rimR - 2.5), Math.sin(a + da * 0.5) * (rimR - 2.5)),
+        localToWorld(spokeFaceX, Math.cos(a + da) * 7.5, Math.sin(a + da) * 7.5),
       ],
       color: [230, 238, 248],
       metalness: 0.72,
@@ -691,16 +770,25 @@ export default function RackAndPinionSteeringPage() {
   const [cutaway, setCutaway] = useState<boolean>(true);
   const [showAnnotations, setShowAnnotations] = useState<boolean>(true);
   const [pureMode, setPureMode] = useState<boolean>(false);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
 
   const modMm = Number(modStr);
   const kin = useMemo(() => solveKinematics(modMm, teethZ, steerDeg), [modMm, teethZ, steerDeg]);
 
-  // 实时物理渲染引用（60fps 阻尼相机 + 丝滑往复/手动阻尼转向 + 车轮滚转）
+  // 实时物理渲染引用（60fps 丝滑轨道球相机 + 真物理时间惯性 + 多指捏合 + 平移 + 丝滑转向）
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const camRef = useRef<CameraState>({ ...VIEW_PRESETS.iso });
   const targetCamRef = useRef<CameraState>({ ...VIEW_PRESETS.iso });
-  const velRef = useRef<{ yaw: number; pitch: number }>({ yaw: 0, pitch: 0 });
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+  const velRef = useRef<{ yaw: number; pitch: number }>({ yaw: 0, pitch: 0 }); // 单位 rad/s
+  const dragRef = useRef<{
+    active: boolean;
+    mode: "orbit" | "pan";
+    x: number;
+    y: number;
+    lastMoveTime: number;
+  }>({ active: false, mode: "orbit", x: 0, y: 0, lastMoveTime: 0 });
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchDistRef = useRef<number | null>(null);
   const animPhaseRef = useRef<number>(0.09 * Math.PI * 2);
   const curSteerRef = useRef<number>(38);
   const targetSteerRef = useRef<number | null>(null);
@@ -761,15 +849,17 @@ export default function RackAndPinionSteeringPage() {
     velRef.current = { yaw: 0, pitch: 0 };
   }, []);
 
-  // 滚轮缩放（非被动监听，防止页面跟着滚动）
+  // 自适应高精度触控板与鼠标滚轮的平滑缩放（非被动监听，防止页面跟着滚动）
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
     const onWheel = (e: Event) => {
-      const we = e as unknown as { deltaY: number; preventDefault: () => void };
+      const we = e as unknown as { deltaY: number; deltaMode?: number; preventDefault: () => void };
       we.preventDefault();
-      const factor = we.deltaY > 0 ? 0.91 : 1.1;
-      targetCamRef.current.zoom = Math.max(0.65, Math.min(3.4, targetCamRef.current.zoom * factor));
+      const raw = we.deltaMode === 1 ? we.deltaY * 28 : we.deltaY;
+      const clamped = Math.max(-120, Math.min(120, raw));
+      const factor = Math.exp(-clamped * 0.0018);
+      targetCamRef.current.zoom = Math.max(0.62, Math.min(3.5, targetCamRef.current.zoom * factor));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -828,22 +918,29 @@ export default function RackAndPinionSteeringPage() {
         setSteerDeg(curSteerRef.current);
       }
 
-      // 阻尼相机惯性与平滑插值
-      if (!dragRef.current.active) {
-        targetCamRef.current.yaw += velRef.current.yaw;
-        targetCamRef.current.pitch = Math.max(
-          0.14,
-          Math.min(1.32, targetCamRef.current.pitch + velRef.current.pitch)
-        );
-        velRef.current.yaw *= Math.pow(0.04, dt);
-        velRef.current.pitch *= Math.pow(0.04, dt);
+      // 丝滑物理阻尼相机：拖拽中超高跟手度（零胶水迟滞），松手后按物理时间优雅惯性滑行
+      if (!dragRef.current.active && pointersRef.current.size === 0) {
+        targetCamRef.current.yaw += velRef.current.yaw * dt;
+        const nextPitch = targetCamRef.current.pitch + velRef.current.pitch * dt;
+        if (nextPitch < 0.16 || nextPitch > 1.48) {
+          targetCamRef.current.pitch = Math.max(0.16, Math.min(1.48, nextPitch));
+          velRef.current.pitch *= 0.25;
+        } else {
+          targetCamRef.current.pitch = nextPitch;
+        }
+        const damp = Math.exp(-5.6 * dt);
+        velRef.current.yaw *= damp;
+        velRef.current.pitch *= damp;
+        if (Math.abs(velRef.current.yaw) < 0.002) velRef.current.yaw = 0;
+        if (Math.abs(velRef.current.pitch) < 0.002) velRef.current.pitch = 0;
       }
-      const lerp = 1 - Math.exp(-11 * dt);
-      camRef.current.yaw += (targetCamRef.current.yaw - camRef.current.yaw) * lerp;
-      camRef.current.pitch += (targetCamRef.current.pitch - camRef.current.pitch) * lerp;
-      camRef.current.zoom += (targetCamRef.current.zoom - camRef.current.zoom) * lerp;
-      camRef.current.panX += (targetCamRef.current.panX - camRef.current.panX) * lerp;
-      camRef.current.panY += (targetCamRef.current.panY - camRef.current.panY) * lerp;
+      const rotLerp = 1 - Math.exp((dragRef.current.active ? -32 : -12) * dt);
+      const zoomLerp = 1 - Math.exp(-15 * dt);
+      camRef.current.yaw += (targetCamRef.current.yaw - camRef.current.yaw) * rotLerp;
+      camRef.current.pitch += (targetCamRef.current.pitch - camRef.current.pitch) * rotLerp;
+      camRef.current.zoom += (targetCamRef.current.zoom - camRef.current.zoom) * zoomLerp;
+      camRef.current.panX += (targetCamRef.current.panX - camRef.current.panX) * rotLerp;
+      camRef.current.panY += (targetCamRef.current.panY - camRef.current.panY) * rotLerp;
 
       const canvas = canvasRef.current;
       if (canvas) {
@@ -882,28 +979,92 @@ export default function RackAndPinionSteeringPage() {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  // 指针拖拽（平滑 3D 旋转）
+  // 指针交互（左键直觉 360° 轨道旋转 + 右键/Shift 平移 + 双指捏合缩放 + 真物理惯性）
   const onPointerDown = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
-    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
-    velRef.current = { yaw: 0, pitch: 0 };
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      pinchDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      dragRef.current.active = false;
+      velRef.current = { yaw: 0, pitch: 0 };
+      return;
+    }
+    const mode = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
+    dragRef.current = { active: true, mode, x: e.clientX, y: e.clientY, lastMoveTime: performance.now() };
+    velRef.current = { yaw: 0, pitch: 0 };
+    setIsDragging(true);
   }, []);
 
   const onPointerMove = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    // 双指捏合平滑缩放
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (pinchDistRef.current && pinchDistRef.current > 8) {
+        const ratio = dist / pinchDistRef.current;
+        targetCamRef.current.zoom = Math.max(0.62, Math.min(3.5, targetCamRef.current.zoom * ratio));
+      }
+      pinchDistRef.current = dist;
+      return;
+    }
     if (!dragRef.current.active) return;
+
+    const now = performance.now();
+    const dtMove = Math.max(0.004, Math.min(0.08, (now - dragRef.current.lastMoveTime) / 1000));
     const dx = e.clientX - dragRef.current.x;
     const dy = e.clientY - dragRef.current.y;
     dragRef.current.x = e.clientX;
     dragRef.current.y = e.clientY;
-    const dyaw = -dx * 0.0068;
-    const dpitch = dy * 0.0058;
+    dragRef.current.lastMoveTime = now;
+
+    if (dragRef.current.mode === "pan") {
+      const panScale = 0.65 / Math.max(0.5, camRef.current.zoom);
+      const cy = Math.cos(camRef.current.yaw);
+      const sy = Math.sin(camRef.current.yaw);
+      const worldDx = -dx * panScale;
+      const worldDy = dy * panScale;
+      targetCamRef.current.panX = Math.max(
+        -190,
+        Math.min(190, targetCamRef.current.panX + worldDx * cy + worldDy * sy)
+      );
+      targetCamRef.current.panY = Math.max(
+        -110,
+        Math.min(140, targetCamRef.current.panY - worldDx * sy + worldDy * cy)
+      );
+      velRef.current = { yaw: 0, pitch: 0 };
+      return;
+    }
+
+    // 与屏幕直觉完全一致：向右拖模型前面向右转，向下拖俯视顶面
+    const dyaw = dx * 0.0082;
+    const dpitch = dy * 0.0072;
     targetCamRef.current.yaw += dyaw;
-    targetCamRef.current.pitch = Math.max(0.14, Math.min(1.32, targetCamRef.current.pitch + dpitch));
-    velRef.current = { yaw: dyaw * 0.55, pitch: dpitch * 0.55 };
+    targetCamRef.current.pitch = Math.max(0.16, Math.min(1.48, targetCamRef.current.pitch + dpitch));
+
+    // 指数平滑角速度 (rad/s)，兼顾快甩丝滑惯性与精细慢拖控停
+    const instYawVel = Math.max(-7.5, Math.min(7.5, dyaw / dtMove));
+    const instPitchVel = Math.max(-5.5, Math.min(5.5, dpitch / dtMove));
+    velRef.current.yaw = velRef.current.yaw * 0.45 + instYawVel * 0.55;
+    velRef.current.pitch = velRef.current.pitch * 0.45 + instPitchVel * 0.55;
   }, []);
 
   const onPointerUp = useCallback((e: PointerEvent<HTMLCanvasElement>) => {
-    dragRef.current.active = false;
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchDistRef.current = null;
+    }
+    if (pointersRef.current.size === 0) {
+      // 松手前如果已停顿超过 65ms，立即清零惯性，防止误飘
+      if (performance.now() - dragRef.current.lastMoveTime > 65) {
+        velRef.current = { yaw: 0, pitch: 0 };
+      }
+      dragRef.current.active = false;
+      setIsDragging(false);
+    }
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -1019,12 +1180,13 @@ export default function RackAndPinionSteeringPage() {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
+            onContextMenu={(e) => e.preventDefault()}
             onDoubleClick={() => applyPreset(viewPreset)}
             style={{
               width: "100%",
               height: "100%",
               display: "block",
-              cursor: "grab",
+              cursor: isDragging ? "grabbing" : "grab",
             }}
           />
         </div>
@@ -1287,18 +1449,18 @@ function renderSteering3D(
     ctx.stroke();
   }
 
-  // 阿克曼地面转向扇形弧与瞬心收拢虚线（z = -43，直观对比内外轮转角差）
+  // 阿克曼地面转向扇形弧与瞬心收拢虚线（z = -41，紧贴轮胎接地面，直观对比内外轮转角差）
   if (showAnnotations && Math.abs(kin.steerDeg) > 1.2) {
     const drawWheelFloorArc = (kingpinX: number, sideSign: -1 | 1, deltaDeg: number, isInner: boolean) => {
-      const wx = kingpinX + sideSign * 26;
+      const wx = kingpinX + sideSign * 42;
       const wy = CHASSIS.kingpinY;
-      const arcR = 66;
+      const arcR = 62;
       const rad = -deltaDeg * DEG; // 正 delta = 右转 CW = -rad
       const col = isInner ? accentTeal : accentBlue;
 
       // 直行参考线 (0°)
-      const o = project([wx, wy, -43]);
-      const straightTip = project([wx, wy + arcR + 12, -43]);
+      const o = project([wx, wy, -41]);
+      const straightTip = project([wx, wy + arcR + 12, -41]);
       ctx.strokeStyle = isDark ? "rgba(148,163,184,0.34)" : "rgba(71,85,105,0.3)";
       ctx.lineWidth = 1.1;
       ctx.setLineDash([4, 4]);
@@ -1314,7 +1476,7 @@ function renderSteering3D(
       const steps = 16;
       for (let i = 0; i <= steps; i++) {
         const a = Math.PI / 2 + (rad * i) / steps;
-        const p = project([wx + Math.cos(a) * arcR, wy + Math.sin(a) * arcR, -43]);
+        const p = project([wx + Math.cos(a) * arcR, wy + Math.sin(a) * arcR, -41]);
         ctx.lineTo(p.x, p.y);
       }
       ctx.closePath();
@@ -1332,7 +1494,7 @@ function renderSteering3D(
 
       // 当前轮胎前进切线箭头
       const dirAng = Math.PI / 2 + rad;
-      const tip = project([wx + Math.cos(dirAng) * (arcR + 12), wy + Math.sin(dirAng) * (arcR + 12), -43]);
+      const tip = project([wx + Math.cos(dirAng) * (arcR + 12), wy + Math.sin(dirAng) * (arcR + 12), -41]);
       ctx.strokeStyle = col;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1343,7 +1505,7 @@ function renderSteering3D(
       // 车轮转轴向内侧延长虚线（示意阿克曼瞬心收拢）
       const turnSide = kin.steerDeg > 0 ? 1 : -1;
       const axisAng = rad + (turnSide > 0 ? 0 : Math.PI);
-      const axEnd = project([wx + Math.cos(axisAng) * 165, wy + Math.sin(axisAng) * 165, -43]);
+      const axEnd = project([wx + Math.cos(axisAng) * 165, wy + Math.sin(axisAng) * 165, -41]);
       ctx.strokeStyle = isDark ? "rgba(251,191,36,0.28)" : "rgba(217,119,6,0.26)";
       ctx.lineWidth = 1.1;
       ctx.setLineDash([5, 5]);
@@ -1361,355 +1523,356 @@ function renderSteering3D(
   ctx.restore();
 
   // --------------------------------------------------------------------------
-  // LAYER 0 (z ∈ [-42, -32]): 副车架底座（Subframe Baseplate）
+  // 3 大空间独立子装配体按真实 3D 深度动态排序（彻底杜绝任意旋转角度下车轮与主销/拉杆穿模！）
+  //   1. 左转向轮总成（主销底座 + 青铜轴套 + 转向节套筒 + 轮轴 + 刹车盘 + 左前轮）
+  //   2. 中央转向机主体（副车架 + 下控制臂 + 下壳体 + 渐开线齿轮齿条 + 波纹套 + 上壳 + 拉杆/节臂 + 方向盘）
+  //   3. 右转向轮总成（主销底座 + 青铜轴套 + 转向节套筒 + 轮轴 + 刹车盘 + 右前轮）
   // --------------------------------------------------------------------------
-  const layer0: Face3D[] = [];
-  const baseCol: [number, number, number] = isDark ? [54, 64, 80] : [92, 105, 124];
-  const pocketCol: [number, number, number] = isDark ? [38, 46, 58] : [74, 85, 102];
-
-  pushExtrudedPoly(layer0, makeRoundedRectPoly(-225, -36, 225, 98, 14), -42, -34, baseCol, {
-    metalness: 0.24,
-  });
-  pushExtrudedPoly(layer0, makeRoundedRectPoly(-165, 16, -65, 62, 8), -34, -32.2, pocketCol, {
-    metalness: 0.16,
-  });
-  pushExtrudedPoly(layer0, makeRoundedRectPoly(65, 16, 165, 62, 8), -34, -32.2, pocketCol, {
-    metalness: 0.16,
-  });
-  drawLayerFaces(ctx, layer0, project, isDark);
-
-  // --------------------------------------------------------------------------
-  // LAYER 1 (z ∈ [-32, -16]): 下导轨壳体 + 小齿轮底轴承座 + 左右主销支座
-  // --------------------------------------------------------------------------
-  const layer1: Face3D[] = [];
-  const housingCol: [number, number, number] = [148, 162, 180];
-  const bronzeCol: [number, number, number] = [208, 156, 78];
-  const steelDark: [number, number, number] = [94, 106, 122];
-
-  // 紧凑中央转向机下壳体（x ∈ [-46, +46]，两端露出伸缩防尘波纹套与内球头）
-  const housingHalfX = 46;
-  pushExtrudedPoly(layer1, makeRoundedRectPoly(-housingHalfX, -24, housingHalfX, 10, 6), -32, -16, housingCol, {
-    metalness: 0.48,
-  });
-  // 左右安装耳座 + 六角螺栓
-  pushExtrudedPoly(layer1, makeRoundedRectPoly(-42, -33, -24, -24, 3), -32, -20, housingCol);
-  pushExtrudedPoly(layer1, makeRoundedRectPoly(24, -33, 42, -24, 3), -32, -20, housingCol);
-  pushExtrudedPoly(layer1, makeCirclePoly(-33, -28.5, 4.2, 6), -20, -16, steelDark);
-  pushExtrudedPoly(layer1, makeCirclePoly(33, -28.5, 4.2, 6), -20, -16, steelDark);
-
-  // 小齿轮下轴承座（位于 (0, +r)）
-  pushExtrudedPoly(layer1, makeCirclePoly(0, kin.rMm, kin.rMm * 0.72, 24), -32, -16, housingCol, {
-    metalness: 0.45,
-  });
-  pushExtrudedPoly(layer1, makeCirclePoly(0, kin.rMm, kin.rMm * 0.36, 18), -17, -16, bronzeCol, {
-    metalness: 0.58,
-  });
-
-  // 左右主销（Kingpin）底轴承支座
-  for (const sx of [-1, 1] as const) {
-    const kx = sx * CHASSIS.kingpinX;
-    pushExtrudedPoly(layer1, makeCirclePoly(kx, CHASSIS.kingpinY, 22, 20), -32, -18, steelDark, {
-      metalness: 0.4,
-    });
-    pushExtrudedPoly(layer1, makeCirclePoly(kx, CHASSIS.kingpinY, 13, 18), -18, -16, bronzeCol, {
-      metalness: 0.58,
-    });
-  }
-  drawLayerFaces(ctx, layer1, project, isDark);
-
-  // --------------------------------------------------------------------------
-  // LAYER 2A (z ∈ [-16, +8]): 水平齿条 + 20° 标准渐开线小齿轮 + 伸缩防尘波纹套 + 前轮
-  // --------------------------------------------------------------------------
-  const layer2: Face3D[] = [];
-  const rackCol: [number, number, number] = [200, 212, 228];
-  const pinionCol: [number, number, number] = [74, 146, 232];
-  const rackShift = kin.rackShiftMm;
-
-  // 2A. 水平齿条本体（y ∈ [-18, -hf]）与固定数量对称 20° 梯形齿（零两端闪烁）
-  const ha = modMm * 0.96;
-  const hf = modMm * 1.25;
-  const rackLeft = -CHASSIS.rackHalfSpan + rackShift - 6;
-  const rackRight = CHASSIS.rackHalfSpan + rackShift + 6;
-  pushExtrudedPoly(
-    layer2,
-    makeRoundedRectPoly(rackLeft, -18, rackRight, -hf, 2),
-    -14,
-    5.5,
-    rackCol,
-    { metalness: 0.62 }
-  );
-
-  // 齿条中央红色中位刻度标线（直观展示齿条相对壳体的水平位移 s）
-  pushExtrudedPoly(
-    layer2,
-    makeRoundedRectPoly(rackShift - 1.6, -18.2, rackShift + 1.6, -hf - 0.5, 0.5),
-    5.4,
-    6.4,
-    [232, 82, 74],
-    { isCutFace: true }
-  );
-
-  const p = kin.pitchMm;
-  const halfPitchTooth = p * 0.236;
-  const halfTip = Math.max(0.45, halfPitchTooth - ha * Math.tan(20 * DEG));
-  const halfRoot = halfPitchTooth + hf * Math.tan(20 * DEG);
-  const kHalfCount = Math.max(4, Math.floor((CHASSIS.rackHalfSpan - 12) / p));
-
-  for (let k = -kHalfCount; k <= kHalfCount; k++) {
-    const cx = rackShift + k * p;
-    const toothPoly: Vec2[] = [
-      [cx - halfRoot, -hf],
-      [cx + halfRoot, -hf],
-      [cx + halfTip, ha],
-      [cx - halfTip, ha],
-    ];
-    pushExtrudedPoly(layer2, toothPoly, -13.5, 5.2, rackCol, { metalness: 0.65 });
-  }
-
-  const isMeshCloseUp = cam.zoom >= 1.65;
-
-  // 齿条两端内球头立柱（延伸到 z = +8 与上层拉杆衔接）
-  pushExtrudedPoly(layer2, makeCirclePoly(kin.aL[0], kin.aL[1], 7.5, 16), -14, 8, bronzeCol, {
-    metalness: 0.62,
-  });
-  pushExtrudedPoly(layer2, makeCirclePoly(kin.aR[0], kin.aR[1], 7.5, 16), -14, 8, bronzeCol, {
-    metalness: 0.62,
-  });
-
-  // 2B. 小齿轮（标准 20° 渐开线齿廓 + 扇形细分端面防深度闪烁 + 径向转角亮条）
   const r = kin.rMm;
-  const rRoot = Math.max(4.5, r - hf);
-  const rTip = r + ha;
-  const dTheta = (Math.PI * 2) / teethZ;
+  const isMeshCloseUp = cam.zoom >= 1.65;
   const pinionRot = -kin.steerDeg * DEG; // 右转(CW)为负数学角
 
-  // 齿根圆主体（逐齿扇形分片，消除整圆顶面造成的深度排序穿模）
-  const hubSegs = Math.max(28, teethZ * 2);
-  const rHub = Math.max(4.5, rRoot * 0.5);
-  for (let i = 0; i < hubSegs; i++) {
-    const a1 = pinionRot + (i / hubSegs) * Math.PI * 2;
-    const a2 = pinionRot + ((i + 1) / hubSegs) * Math.PI * 2;
-    const c1 = Math.cos(a1);
-    const s1 = Math.sin(a1);
-    const c2 = Math.cos(a2);
-    const s2 = Math.sin(a2);
-    // 齿根外圆柱壁
-    layer2.push({
-      pts: [
-        [c1 * rRoot, r + s1 * rRoot, -14],
-        [c2 * rRoot, r + s2 * rRoot, -14],
-        [c2 * rRoot, r + s2 * rRoot, 7.2],
-        [c1 * rRoot, r + s1 * rRoot, 7.2],
-      ],
-      color: pinionCol,
+  const drawLeftWheel = () => {
+    const leftFaces: Face3D[] = [];
+    pushWheelAssembly(leftFaces, -CHASSIS.kingpinX, CHASSIS.kingpinY, -1, kin.deltaLDeg, 2, wheelSpinRad);
+    drawLayerFaces(ctx, leftFaces, project, isDark);
+  };
+
+  const drawRightWheel = () => {
+    const rightFaces: Face3D[] = [];
+    pushWheelAssembly(rightFaces, CHASSIS.kingpinX, CHASSIS.kingpinY, 1, kin.deltaRDeg, 2, wheelSpinRad);
+    drawLayerFaces(ctx, rightFaces, project, isDark);
+  };
+
+  const drawCenterAssembly = () => {
+    // LAYER 0 (z ∈ [-40, -32]): 缩腰式前副车架底座 + 左右下控制臂
+    const layer0: Face3D[] = [];
+    const baseCol: [number, number, number] = isDark ? [54, 64, 80] : [92, 105, 124];
+    const pocketCol: [number, number, number] = isDark ? [38, 46, 58] : [74, 85, 102];
+
+    pushExtrudedPoly(layer0, makeRoundedRectPoly(-176, -34, 176, 90, 12), -40, -32, baseCol, {
+      metalness: 0.24,
+    });
+    pushExtrudedPoly(layer0, makeRoundedRectPoly(-152, 18, -68, 62, 7), -32, -30.2, pocketCol, {
+      metalness: 0.16,
+    });
+    pushExtrudedPoly(layer0, makeRoundedRectPoly(68, 18, 152, 62, 7), -32, -30.2, pocketCol, {
+      metalness: 0.16,
+    });
+    pushExtrudedPoly(
+      layer0,
+      makeCapsulePoly(-166, CHASSIS.kingpinY, -CHASSIS.kingpinX + 10, CHASSIS.kingpinY, 8.5),
+      -34,
+      -26,
+      baseCol,
+      { metalness: 0.34 }
+    );
+    pushExtrudedPoly(
+      layer0,
+      makeCapsulePoly(166, CHASSIS.kingpinY, CHASSIS.kingpinX - 10, CHASSIS.kingpinY, 8.5),
+      -34,
+      -26,
+      baseCol,
+      { metalness: 0.34 }
+    );
+    drawLayerFaces(ctx, layer0, project, isDark);
+
+    // LAYER 1 (z ∈ [-32, -16]): 中央下导轨壳体 + 小齿轮底轴承座
+    const layer1: Face3D[] = [];
+    const housingCol: [number, number, number] = [148, 162, 180];
+    const bronzeCol: [number, number, number] = [208, 156, 78];
+    const steelDark: [number, number, number] = [94, 106, 122];
+
+    const housingHalfX = 46;
+    pushExtrudedPoly(layer1, makeRoundedRectPoly(-housingHalfX, -24, housingHalfX, 10, 6), -32, -16, housingCol, {
+      metalness: 0.48,
+    });
+    pushExtrudedPoly(layer1, makeRoundedRectPoly(-42, -33, -24, -24, 3), -32, -20, housingCol);
+    pushExtrudedPoly(layer1, makeRoundedRectPoly(24, -33, 42, -24, 3), -32, -20, housingCol);
+    pushExtrudedPoly(layer1, makeCirclePoly(-33, -28.5, 4.2, 6), -20, -16, steelDark);
+    pushExtrudedPoly(layer1, makeCirclePoly(33, -28.5, 4.2, 6), -20, -16, steelDark);
+
+    pushExtrudedPoly(layer1, makeCirclePoly(0, kin.rMm, kin.rMm * 0.72, 24), -32, -16, housingCol, {
+      metalness: 0.45,
+    });
+    pushExtrudedPoly(layer1, makeCirclePoly(0, kin.rMm, kin.rMm * 0.36, 18), -17, -16, bronzeCol, {
       metalness: 0.58,
     });
-    // 顶面环形扇片
-    layer2.push({
-      pts: [
-        [c1 * rHub, r + s1 * rHub, 7.2],
-        [c1 * rRoot, r + s1 * rRoot, 7.2],
-        [c2 * rRoot, r + s2 * rRoot, 7.2],
-        [c2 * rHub, r + s2 * rHub, 7.2],
-      ],
-      color: pinionCol,
-      metalness: 0.62,
-    });
-  }
+    drawLayerFaces(ctx, layer1, project, isDark);
 
-  // 标准 20° 渐开线小齿轮轮齿（θ=0 时齿槽正对 -π/2，轮齿中心在 -π/2 + (i + 0.5)*dTheta）
-  for (let i = 0; i < teethZ; i++) {
-    const aMid = -Math.PI / 2 + (i + 0.5) * dTheta + pinionRot;
-    const toothPoly = makeInvoluteToothPoly(0, r, r, rRoot, rTip, aMid, teethZ);
-    pushExtrudedPoly(layer2, toothPoly, -13.5, 6.8, pinionCol, { metalness: 0.68 });
-  }
+    // LAYER 2A (z ∈ [-16, +8]): 水平齿条 + 20° 标准渐开线小齿轮
+    const layer2: Face3D[] = [];
+    const rackCol: [number, number, number] = [200, 212, 228];
+    const pinionCol: [number, number, number] = [74, 146, 232];
+    const rackShift = kin.rackShiftMm;
 
-  // 小齿轮端面亮白转角刻度条（随 θ 旋转，转动感极强）
-  const markAng = Math.PI / 2 + pinionRot;
-  pushExtrudedPoly(
-    layer2,
-    makeCapsulePoly(
-      Math.cos(markAng) * (rHub * 0.4),
-      r + Math.sin(markAng) * (rHub * 0.4),
-      Math.cos(markAng) * (rRoot * 0.94),
-      r + Math.sin(markAng) * (rRoot * 0.94),
-      1.6
-    ),
-    7.2,
-    8.2,
-    [238, 92, 80],
-    { isCutFace: true }
-  );
-
-  // 小齿轮中心阶台
-  pushExtrudedPoly(layer2, makeCirclePoly(0, r, rHub, 24), 6.8, 8.2, [222, 234, 248], {
-    metalness: 0.72,
-  });
-
-  // 2C. 左右前轮总成（修复 24 细分闭合刹车盘与轮轴 + 柔和行驶滚转）
-  pushWheelAssembly(layer2, -CHASSIS.kingpinX, CHASSIS.kingpinY, -1, kin.deltaLDeg, -4, wheelSpinRad);
-  pushWheelAssembly(layer2, CHASSIS.kingpinX, CHASSIS.kingpinY, 1, kin.deltaRDeg, -4, wheelSpinRad);
-
-  drawLayerFaces(ctx, layer2, project, isDark);
-
-  // 2D. 随齿条实时左右压缩/拉伸的 3D 橡胶防尘波纹套（独立于齿条层外绘制，左右完全对称包覆零穿模）
-  if (!isMeshCloseUp) {
-    const bellowsLayer: Face3D[] = [];
-    pushRackBellows(bellowsLayer, -housingHalfX - 3, kin.aL[0] + 5, CHASSIS.rackBallY, -4, isDark);
-    pushRackBellows(bellowsLayer, housingHalfX + 3, kin.aR[0] - 5, CHASSIS.rackBallY, -4, isDark);
-    drawLayerFaces(ctx, bellowsLayer, project, isDark);
-  }
-
-  // --------------------------------------------------------------------------
-  // LAYER 3 (z ∈ [+8, +20]): 可半剖上壳体 + 左右转向拉杆 + 转向节臂
-  // --------------------------------------------------------------------------
-  const layer3: Face3D[] = [];
-  const tieRodCol: [number, number, number] = [234, 170, 62];
-  const knuckleCol: [number, number, number] = [110, 128, 152];
-  const cutEdgeCol: [number, number, number] = [228, 92, 78];
-
-  const cutGapX = isMeshCloseUp ? 36 : 26;
-  if (cutaway) {
-    // 左侧半剖套筒 + 红铜剖口
-    pushExtrudedPoly(layer3, makeRoundedRectPoly(-housingHalfX, -24, -cutGapX, 10, 4), 8, 18.5, housingCol, {
-      metalness: 0.48,
-    });
+    const ha = modMm * 0.96;
+    const hf = modMm * 1.25;
+    const rackLeft = -CHASSIS.rackHalfSpan + rackShift - 6;
+    const rackRight = CHASSIS.rackHalfSpan + rackShift + 6;
     pushExtrudedPoly(
-      layer3,
-      makeRoundedRectPoly(-cutGapX - 0.8, -23.5, -cutGapX + 0.8, 9.5, 1),
-      8.2,
-      18.3,
-      cutEdgeCol,
+      layer2,
+      makeRoundedRectPoly(rackLeft, -18, rackRight, -hf, 2),
+      -14,
+      5.5,
+      rackCol,
+      { metalness: 0.62 }
+    );
+
+    // 齿条中央红色中位刻度标线
+    pushExtrudedPoly(
+      layer2,
+      makeRoundedRectPoly(rackShift - 1.6, -18.2, rackShift + 1.6, -hf - 0.5, 0.5),
+      5.4,
+      6.4,
+      [232, 82, 74],
       { isCutFace: true }
     );
-    // 右侧半剖套筒 + 红铜剖口
-    pushExtrudedPoly(layer3, makeRoundedRectPoly(cutGapX, -24, housingHalfX, 10, 4), 8, 18.5, housingCol, {
-      metalness: 0.48,
+
+    const p = kin.pitchMm;
+    const halfPitchTooth = p * 0.236;
+    const halfTip = Math.max(0.45, halfPitchTooth - ha * Math.tan(20 * DEG));
+    const halfRoot = halfPitchTooth + hf * Math.tan(20 * DEG);
+    const kHalfCount = Math.max(4, Math.floor((CHASSIS.rackHalfSpan - 12) / p));
+
+    for (let k = -kHalfCount; k <= kHalfCount; k++) {
+      const cx = rackShift + k * p;
+      const toothPoly: Vec2[] = [
+        [cx - halfRoot, -hf],
+        [cx + halfRoot, -hf],
+        [cx + halfTip, ha],
+        [cx - halfTip, ha],
+      ];
+      pushExtrudedPoly(layer2, toothPoly, -13.5, 5.2, rackCol, { metalness: 0.65 });
+    }
+
+    pushExtrudedPoly(layer2, makeCirclePoly(kin.aL[0], kin.aL[1], 7.5, 16), -14, 8, bronzeCol, {
+      metalness: 0.62,
     });
+    pushExtrudedPoly(layer2, makeCirclePoly(kin.aR[0], kin.aR[1], 7.5, 16), -14, 8, bronzeCol, {
+      metalness: 0.62,
+    });
+
+    const rRoot = Math.max(4.5, r - hf);
+    const rTip = r + ha;
+    const dTheta = (Math.PI * 2) / teethZ;
+
+    const hubSegs = Math.max(28, teethZ * 2);
+    const rHub = Math.max(4.5, rRoot * 0.5);
+    for (let i = 0; i < hubSegs; i++) {
+      const a1 = pinionRot + (i / hubSegs) * Math.PI * 2;
+      const a2 = pinionRot + ((i + 1) / hubSegs) * Math.PI * 2;
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+      const c2 = Math.cos(a2);
+      const s2 = Math.sin(a2);
+      layer2.push({
+        pts: [
+          [c1 * rRoot, r + s1 * rRoot, -14],
+          [c2 * rRoot, r + s2 * rRoot, -14],
+          [c2 * rRoot, r + s2 * rRoot, 7.2],
+          [c1 * rRoot, r + s1 * rRoot, 7.2],
+        ],
+        color: pinionCol,
+        metalness: 0.58,
+      });
+      layer2.push({
+        pts: [
+          [c1 * rHub, r + s1 * rHub, 7.2],
+          [c1 * rRoot, r + s1 * rRoot, 7.2],
+          [c2 * rRoot, r + s2 * rRoot, 7.2],
+          [c2 * rHub, r + s2 * rHub, 7.2],
+        ],
+        color: pinionCol,
+        metalness: 0.62,
+      });
+    }
+
+    for (let i = 0; i < teethZ; i++) {
+      const aMid = -Math.PI / 2 + (i + 0.5) * dTheta + pinionRot;
+      const toothPoly = makeInvoluteToothPoly(0, r, r, rRoot, rTip, aMid, teethZ);
+      pushExtrudedPoly(layer2, toothPoly, -13.5, 6.8, pinionCol, { metalness: 0.68 });
+    }
+
+    const markAng = Math.PI / 2 + pinionRot;
     pushExtrudedPoly(
-      layer3,
-      makeRoundedRectPoly(cutGapX - 0.8, -23.5, cutGapX + 0.8, 9.5, 1),
+      layer2,
+      makeCapsulePoly(
+        Math.cos(markAng) * (rHub * 0.4),
+        r + Math.sin(markAng) * (rHub * 0.4),
+        Math.cos(markAng) * (rRoot * 0.94),
+        r + Math.sin(markAng) * (rRoot * 0.94),
+        1.6
+      ),
+      7.2,
       8.2,
-      18.3,
-      cutEdgeCol,
+      [238, 92, 80],
       { isCutFace: true }
     );
-    // 两端青铜导向封口环
-    pushExtrudedPoly(layer3, makeRoundedRectPoly(-housingHalfX - 3, -21, -housingHalfX, 7, 2), 8.5, 17.5, bronzeCol, {
-      metalness: 0.62,
-    });
-    pushExtrudedPoly(layer3, makeRoundedRectPoly(housingHalfX, -21, housingHalfX + 3, 7, 2), 8.5, 17.5, bronzeCol, {
-      metalness: 0.62,
-    });
-  } else {
-    pushExtrudedPoly(layer3, makeRoundedRectPoly(-housingHalfX, -24, housingHalfX, 10, 5), 8, 19.5, housingCol, {
-      metalness: 0.48,
-    });
-    pushExtrudedPoly(layer3, makeRoundedRectPoly(-22, -18, 22, 4, 4), 19.5, 21.5, [172, 186, 204], {
-      metalness: 0.52,
-    });
-  }
 
-  // 左右转向拉杆（A_L -> B_L，A_R -> B_R）
-  pushExtrudedPoly(
-    layer3,
-    makeCapsulePoly(kin.aL[0], kin.aL[1], kin.bL[0], kin.bL[1], 4.8),
-    8.5,
-    14.5,
-    tieRodCol,
-    { metalness: 0.58 }
-  );
-  pushExtrudedPoly(
-    layer3,
-    makeCapsulePoly(kin.aR[0], kin.aR[1], kin.bR[0], kin.bR[1], 4.8),
-    8.5,
-    14.5,
-    tieRodCol,
-    { metalness: 0.58 }
-  );
-
-  // 左右转向节臂（K_L -> B_L，K_R -> B_R）
-  pushExtrudedPoly(
-    layer3,
-    makeCapsulePoly(-CHASSIS.kingpinX, CHASSIS.kingpinY, kin.bL[0], kin.bL[1], 6.5),
-    14.5,
-    20,
-    knuckleCol,
-    { metalness: 0.5 }
-  );
-  pushExtrudedPoly(
-    layer3,
-    makeCapsulePoly(CHASSIS.kingpinX, CHASSIS.kingpinY, kin.bR[0], kin.bR[1], 6.5),
-    14.5,
-    20,
-    knuckleCol,
-    { metalness: 0.5 }
-  );
-
-  // 铰接球头六角锁紧螺母帽
-  const joints: Vec2[] = [
-    kin.aL,
-    kin.aR,
-    kin.bL,
-    kin.bR,
-    [-CHASSIS.kingpinX, CHASSIS.kingpinY],
-    [CHASSIS.kingpinX, CHASSIS.kingpinY],
-  ];
-  for (let i = 0; i < joints.length; i++) {
-    const j = joints[i];
-    pushExtrudedPoly(layer3, makeCirclePoly(j[0], j[1], i >= 4 ? 10 : 6.2, 6), 20, 23, [226, 234, 244], {
+    pushExtrudedPoly(layer2, makeCirclePoly(0, r, rHub, 24), 6.8, 8.2, [222, 234, 248], {
       metalness: 0.72,
     });
-  }
-  drawLayerFaces(ctx, layer3, project, isDark);
+    drawLayerFaces(ctx, layer2, project, isDark);
 
-  // --------------------------------------------------------------------------
-  // LAYER 4 (z ∈ [+20, +46]): 转向管柱输入轴 + 轻巧镂空方向盘（不遮挡下方啮合区）
-  // --------------------------------------------------------------------------
-  if (!isMeshCloseUp) {
-    const layer4: Face3D[] = [];
-    const shaftR = Math.max(4.2, Math.min(7.5, r * 0.28));
-    pushExtrudedPoly(layer4, makeCirclePoly(0, r, shaftR, 24), 20, 42, [190, 202, 218], {
-      metalness: 0.7,
-    });
+    // 2D. 伸缩防尘波纹套（位于齿条层外对称包覆）
+    if (!isMeshCloseUp) {
+      const bellowsLayer: Face3D[] = [];
+      pushRackBellows(bellowsLayer, -housingHalfX - 3, kin.aL[0] + 5, CHASSIS.rackBallY, -4, isDark);
+      pushRackBellows(bellowsLayer, housingHalfX + 3, kin.aR[0] - 5, CHASSIS.rackBallY, -4, isDark);
+      drawLayerFaces(ctx, bellowsLayer, project, isDark);
+    }
 
-    const wheelR = 25;
-    const wheelAng = pinionRot;
-    for (let s = 0; s < 3; s++) {
-      const a = wheelAng + Math.PI / 2 + (s * Math.PI * 2) / 3;
-      const tx = Math.cos(a) * wheelR;
-      const ty = r + Math.sin(a) * wheelR;
+    // LAYER 3 (z ∈ [+8, +20]): 可半剖上壳体 + 左右转向拉杆 + 转向节臂
+    const layer3: Face3D[] = [];
+    const tieRodCol: [number, number, number] = [234, 170, 62];
+    const knuckleCol: [number, number, number] = [110, 128, 152];
+    const cutEdgeCol: [number, number, number] = [228, 92, 78];
+
+    const cutGapX = isMeshCloseUp ? 36 : 26;
+    if (cutaway) {
+      pushExtrudedPoly(layer3, makeRoundedRectPoly(-housingHalfX, -24, -cutGapX, 10, 4), 8, 18.5, housingCol, {
+        metalness: 0.48,
+      });
       pushExtrudedPoly(
-        layer4,
-        makeCapsulePoly(0, r, tx, ty, 2.2),
-        41,
-        44,
-        s === 0 ? [236, 82, 70] : [132, 146, 166],
-        { metalness: 0.56 }
+        layer3,
+        makeRoundedRectPoly(-cutGapX - 0.8, -23.5, -cutGapX + 0.8, 9.5, 1),
+        8.2,
+        18.3,
+        cutEdgeCol,
+        { isCutFace: true }
       );
-    }
-    const rimSegs = 24;
-    for (let i = 0; i < rimSegs; i++) {
-      const a1 = wheelAng + Math.PI / 2 + (i / rimSegs) * Math.PI * 2;
-      const a2 = wheelAng + Math.PI / 2 + ((i + 1) / rimSegs) * Math.PI * 2;
-      const isTopMarker = i === 0 || i === rimSegs - 1;
-      const poly: Vec2[] = [
-        [Math.cos(a1) * (wheelR - 3.2), r + Math.sin(a1) * (wheelR - 3.2)],
-        [Math.cos(a1) * wheelR, r + Math.sin(a1) * wheelR],
-        [Math.cos(a2) * wheelR, r + Math.sin(a2) * wheelR],
-        [Math.cos(a2) * (wheelR - 3.2), r + Math.sin(a2) * (wheelR - 3.2)],
-      ];
+      pushExtrudedPoly(layer3, makeRoundedRectPoly(cutGapX, -24, housingHalfX, 10, 4), 8, 18.5, housingCol, {
+        metalness: 0.48,
+      });
       pushExtrudedPoly(
-        layer4,
-        poly,
-        42,
-        45.5,
-        isTopMarker ? [238, 76, 64] : [56, 65, 80],
-        { metalness: 0.32 }
+        layer3,
+        makeRoundedRectPoly(cutGapX - 0.8, -23.5, cutGapX + 0.8, 9.5, 1),
+        8.2,
+        18.3,
+        cutEdgeCol,
+        { isCutFace: true }
       );
+      pushExtrudedPoly(layer3, makeRoundedRectPoly(-housingHalfX - 3, -21, -housingHalfX, 7, 2), 8.5, 17.5, bronzeCol, {
+        metalness: 0.62,
+      });
+      pushExtrudedPoly(layer3, makeRoundedRectPoly(housingHalfX, -21, housingHalfX + 3, 7, 2), 8.5, 17.5, bronzeCol, {
+        metalness: 0.62,
+      });
+    } else {
+      pushExtrudedPoly(layer3, makeRoundedRectPoly(-housingHalfX, -24, housingHalfX, 10, 5), 8, 19.5, housingCol, {
+        metalness: 0.48,
+      });
+      pushExtrudedPoly(layer3, makeRoundedRectPoly(-22, -18, 22, 4, 4), 19.5, 21.5, [172, 186, 204], {
+        metalness: 0.52,
+      });
     }
-    drawLayerFaces(ctx, layer4, project, isDark);
-  }
+
+    pushExtrudedPoly(
+      layer3,
+      makeCapsulePoly(kin.aL[0], kin.aL[1], kin.bL[0], kin.bL[1], 4.8),
+      8.5,
+      14.5,
+      tieRodCol,
+      { metalness: 0.58 }
+    );
+    pushExtrudedPoly(
+      layer3,
+      makeCapsulePoly(kin.aR[0], kin.aR[1], kin.bR[0], kin.bR[1], 4.8),
+      8.5,
+      14.5,
+      tieRodCol,
+      { metalness: 0.58 }
+    );
+
+    pushExtrudedPoly(
+      layer3,
+      makeCapsulePoly(-CHASSIS.kingpinX, CHASSIS.kingpinY, kin.bL[0], kin.bL[1], 6.5),
+      14.5,
+      20,
+      knuckleCol,
+      { metalness: 0.5 }
+    );
+    pushExtrudedPoly(
+      layer3,
+      makeCapsulePoly(CHASSIS.kingpinX, CHASSIS.kingpinY, kin.bR[0], kin.bR[1], 6.5),
+      14.5,
+      20,
+      knuckleCol,
+      { metalness: 0.5 }
+    );
+
+    const joints: Vec2[] = [
+      kin.aL,
+      kin.aR,
+      kin.bL,
+      kin.bR,
+      [-CHASSIS.kingpinX, CHASSIS.kingpinY],
+      [CHASSIS.kingpinX, CHASSIS.kingpinY],
+    ];
+    for (let i = 0; i < joints.length; i++) {
+      const j = joints[i];
+      pushExtrudedPoly(layer3, makeCirclePoly(j[0], j[1], i >= 4 ? 9.5 : 6.2, 6), 20, 23, [226, 234, 244], {
+        metalness: 0.72,
+      });
+    }
+    drawLayerFaces(ctx, layer3, project, isDark);
+
+    // LAYER 4 (z ∈ [+20, +46]): 转向管柱输入轴 + 轻巧镂空方向盘
+    if (!isMeshCloseUp) {
+      const layer4: Face3D[] = [];
+      const shaftR = Math.max(4.2, Math.min(7.5, r * 0.28));
+      pushExtrudedPoly(layer4, makeCirclePoly(0, r, shaftR, 24), 20, 42, [190, 202, 218], {
+        metalness: 0.7,
+      });
+
+      const wheelR = 25;
+      const wheelAng = pinionRot;
+      for (let s = 0; s < 3; s++) {
+        const a = wheelAng + Math.PI / 2 + (s * Math.PI * 2) / 3;
+        const tx = Math.cos(a) * wheelR;
+        const ty = r + Math.sin(a) * wheelR;
+        pushExtrudedPoly(
+          layer4,
+          makeCapsulePoly(0, r, tx, ty, 2.2),
+          41,
+          44,
+          s === 0 ? [236, 82, 70] : [132, 146, 166],
+          { metalness: 0.56 }
+        );
+      }
+      const rimSegs = 24;
+      for (let i = 0; i < rimSegs; i++) {
+        const a1 = wheelAng + Math.PI / 2 + (i / rimSegs) * Math.PI * 2;
+        const a2 = wheelAng + Math.PI / 2 + ((i + 1) / rimSegs) * Math.PI * 2;
+        const isTopMarker = i === 0 || i === rimSegs - 1;
+        const poly: Vec2[] = [
+          [Math.cos(a1) * (wheelR - 3.2), r + Math.sin(a1) * (wheelR - 3.2)],
+          [Math.cos(a1) * wheelR, r + Math.sin(a1) * wheelR],
+          [Math.cos(a2) * wheelR, r + Math.sin(a2) * wheelR],
+          [Math.cos(a2) * (wheelR - 3.2), r + Math.sin(a2) * (wheelR - 3.2)],
+        ];
+        pushExtrudedPoly(
+          layer4,
+          poly,
+          42,
+          45.5,
+          isTopMarker ? [238, 76, 64] : [56, 65, 80],
+          { metalness: 0.32 }
+        );
+      }
+      drawLayerFaces(ctx, layer4, project, isDark);
+    }
+  };
+
+  // 按当前相机视线远近动态排列三大子装配体（低角度侧面看时近侧车轮自然遮挡内部构件，永不反穿！）
+  const subAssemblies = [
+    { depth: project([-CHASSIS.kingpinX - 36, CHASSIS.kingpinY, 2]).depth, draw: drawLeftWheel },
+    { depth: project([0, 22, 0]).depth, draw: drawCenterAssembly },
+    { depth: project([CHASSIS.kingpinX + 36, CHASSIS.kingpinY, 2]).depth, draw: drawRightWheel },
+  ];
+  subAssemblies.sort((a, b) => a.depth - b.depth);
+  for (const sub of subAssemblies) sub.draw();
 
   // --------------------------------------------------------------------------
   // LAYER 5: 传动链路动态可视化（啮合点光晕 + 旋转/推拉速度矢量 + 四角非遮挡标注）
@@ -1858,8 +2021,8 @@ function renderSteering3D(
     // 3. 四角玻璃拟态引线标注（绝不压在机构主体上）
     const pPinion = project([0, r, isMeshCloseUp ? 9 : 44]);
     const pRack = project([kin.rackShiftMm, -12, 8]);
-    const pLeftW = project([-CHASSIS.kingpinX - 24, CHASSIS.kingpinY, 16]);
-    const pRightW = project([CHASSIS.kingpinX + 24, CHASSIS.kingpinY, 16]);
+    const pLeftW = project([-CHASSIS.kingpinX - 42, CHASSIS.kingpinY, 22]);
+    const pRightW = project([CHASSIS.kingpinX + 42, CHASSIS.kingpinY, 22]);
 
     if (isMeshCloseUp) {
       drawStudioCallout(
