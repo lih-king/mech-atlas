@@ -12,6 +12,7 @@ import {
   Table,
   Text,
   Toggle,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -22,6 +23,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, smoothWheelZoom, type ZPoly } from "../render3d";
 
 // ============================================================================
 // 平行连杆机械手夹爪 (Parallel-Linkage Robotic Gripper) 3D 实体化交互实验台 (v2 实体封闭 + UI 升级)
@@ -43,7 +45,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: { sx: number; sy: number }[];
+  pts: Projected[];
   depth: number;
   fill: string;
   stroke?: string;
@@ -123,31 +125,7 @@ function findAlphaForGap(targetGapMm: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
-  const lx = 0.45;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.45 + uy * 0.35 - uz * 0.82)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -312,7 +290,7 @@ export default function App() {
       const pts = Array.from(d.pointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (d.lastPinchDist > 0) {
-        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.62, 2.2);
+        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.62, 2.8);
       }
       d.lastPinchDist = dist;
       return;
@@ -338,10 +316,9 @@ export default function App() {
     if (d.pointers.size < 2) d.lastPinchDist = 0;
   }, []);
 
-  const handleWheel = useCallback((e: { deltaY: number; preventDefault: () => void }) => {
+  const handleWheel = useCallback((e: { deltaY: number; deltaMode?: number; preventDefault: () => void }) => {
     e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.92 : 1.08;
-    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.62, 2.2);
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode ?? 0, 0.62, 2.8);
   }, []);
 
   useCanvasWheel(canvasRef, handleWheel);
@@ -510,7 +487,7 @@ export default function App() {
           const tn = transformNormal(f.n[0], f.n[1], f.n[2]);
           if (tn.z < -0.45) continue;
           items.push({
-            pts: f.idx.map((i) => ({ sx: verts[i].sx, sy: verts[i].sy })),
+            pts: f.idx.map((i) => (verts[i])),
             depth: (verts[f.idx[0]].depth + verts[f.idx[1]].depth + verts[f.idx[2]].depth + verts[f.idx[3]].depth) * 0.25,
             fill: shadeColor(rgb, tn.x, tn.y, tn.z, spec),
             stroke: strokeCol,
@@ -566,7 +543,7 @@ export default function App() {
         const nB = transformNormal(0, 0, -1);
         if (nF.z > -0.35) {
           items.push({
-            pts: front.map((pt) => ({ sx: pt.sx, sy: pt.sy })),
+            pts: front.map((pt) => (pt)),
             depth: (front[0].depth + front[1].depth + front[2].depth + front[3].depth) * 0.25,
             fill: shadeColor(rgb, nF.x, nF.y, nF.z, spec),
             stroke: "rgba(15, 23, 42, 0.35)",
@@ -575,7 +552,7 @@ export default function App() {
         }
         if (nB.z > -0.35) {
           items.push({
-            pts: back.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })),
+            pts: back.slice().reverse().map((pt) => (pt)),
             depth: (back[0].depth + back[1].depth + back[2].depth + back[3].depth) * 0.25,
             fill: shadeColor(rgb, nB.x, nB.y, nB.z, spec),
           });
@@ -593,10 +570,10 @@ export default function App() {
           if (tn.z < -0.45) continue;
           items.push({
             pts: [
-              { sx: back[i].sx, sy: back[i].sy },
-              { sx: back[j].sx, sy: back[j].sy },
-              { sx: front[j].sx, sy: front[j].sy },
-              { sx: front[i].sx, sy: front[i].sy },
+              back[i],
+              back[j],
+              front[j],
+              front[i],
             ],
             depth: (back[i].depth + back[j].depth + front[j].depth + front[i].depth) * 0.25,
             fill: shadeColor([rgb[0] * 0.85, rgb[1] * 0.88, rgb[2] * 0.92], tn.x, tn.y, tn.z, spec * 0.8),
@@ -619,10 +596,10 @@ export default function App() {
           if (tn.z < -0.45) continue;
           items.push({
             pts: [
-              { sx: r0[i].sx, sy: r0[i].sy },
-              { sx: r1[i].sx, sy: r1[i].sy },
-              { sx: r1[i + 1].sx, sy: r1[i + 1].sy },
-              { sx: r0[i + 1].sx, sy: r0[i + 1].sy },
+              r0[i],
+              r1[i],
+              r1[i + 1],
+              r0[i + 1],
             ],
             depth: (r0[i].depth + r1[i].depth + r1[i + 1].depth + r0[i + 1].depth) * 0.25,
             fill: shadeColor(rgb, tn.x, tn.y, tn.z, 0.7),
@@ -631,10 +608,10 @@ export default function App() {
         const nF = transformNormal(0, 0, 1);
         const nB = transformNormal(0, 0, -1);
         if (nF.z > -0.35) {
-          items.push({ pts: r1.map((pt) => ({ sx: pt.sx, sy: pt.sy })), depth: r1[0].depth, fill: shadeColor(rgb, nF.x, nF.y, nF.z, 0.75) });
+          items.push({ pts: r1.map((pt) => (pt)), depth: r1[0].depth, fill: shadeColor(rgb, nF.x, nF.y, nF.z, 0.75) });
         }
         if (nB.z > -0.35) {
-          items.push({ pts: r0.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })), depth: r0[0].depth, fill: shadeColor(rgb, nB.x, nB.y, nB.z, 0.75) });
+          items.push({ pts: r0.slice().reverse().map((pt) => (pt)), depth: r0[0].depth, fill: shadeColor(rgb, nB.x, nB.y, nB.z, 0.75) });
         }
       };
 
@@ -709,22 +686,13 @@ export default function App() {
         );
       }
 
-      items.sort((a, b) => b.depth - a.depth);
-      for (const f of items) {
-        ctx.beginPath();
-        ctx.moveTo(f.pts[0].sx, f.pts[0].sy);
-        for (let k = 1; k < f.pts.length; k++) {
-          ctx.lineTo(f.pts[k].sx, f.pts[k].sy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.8;
-          ctx.stroke();
-        }
-      }
+      const zPolys: ZPoly[] = items.map((f) => ({
+        pts: f.pts.map((pt) => ({ x: pt.sx, y: pt.sy, z: pt.depth })),
+        fill: f.fill,
+        stroke: f.stroke,
+        lineWidth: f.lineWidth,
+      }));
+      renderPolysZBuffer(ctx, cssW, cssH, dpr, zPolys, { largerZCloser: false, camDist });
 
       if (p.showForces && !p.pureMode) {
         const drawArrow = (p0: Projected, p1: Projected, color: string, label: string, offsetX = 6, offsetY = -4) => {

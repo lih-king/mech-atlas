@@ -12,6 +12,7 @@ import {
   Table,
   Text,
   Toggle,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -22,6 +23,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { pushSphereZPolys, renderPolysZBuffer, smoothWheelZoom, type ZPoly } from "../render3d";
 
 // ============================================================================
 // 滚珠丝杠副 (Ball Screw Assembly) 3D 实体化交互实验台 (v2 实体封闭建模 + UI 升级)
@@ -44,7 +46,7 @@ interface Projected {
 
 interface Face3D {
   kind: "face";
-  pts: { sx: number; sy: number }[];
+  pts: Projected[];
   depth: number;
   fill: string;
   stroke?: string;
@@ -54,9 +56,10 @@ interface Face3D {
 
 interface Ball3D {
   kind: "ball";
-  sx: number;
-  sy: number;
-  r: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  rWorld: number;
   depth: number;
   inTube: boolean;
 }
@@ -109,31 +112,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
-  const lx = 0.46;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.5 + uy * 0.3 - uz * 0.8)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -299,7 +278,7 @@ export default function App() {
       const pts = Array.from(d.pointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (d.lastPinchDist > 0) {
-        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.58, 2.2);
+        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.58, 2.8);
       }
       d.lastPinchDist = dist;
       return;
@@ -325,10 +304,9 @@ export default function App() {
     if (d.pointers.size < 2) d.lastPinchDist = 0;
   }, []);
 
-  const handleWheel = useCallback((e: { deltaY: number; preventDefault: () => void }) => {
+  const handleWheel = useCallback((e: { deltaY: number; deltaMode?: number; preventDefault: () => void }) => {
     e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.92 : 1.08;
-    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.58, 2.2);
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode ?? 0, 0.58, 2.8);
   }, []);
 
   useCanvasWheel(canvasRef, handleWheel);
@@ -501,7 +479,7 @@ export default function App() {
         for (const f of faces) {
           const tn = transformNormal(f.n[0], f.n[1], f.n[2]);
           if (tn.z < -0.45) continue;
-          const pts = f.idx.map((i) => ({ sx: verts[i].sx, sy: verts[i].sy }));
+          const pts = f.idx.map((i) => (verts[i]));
           const depth = (verts[f.idx[0]].depth + verts[f.idx[1]].depth + verts[f.idx[2]].depth + verts[f.idx[3]].depth) * 0.25;
           items.push({
             kind: "face",
@@ -546,10 +524,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: p0.sx, sy: p0.sy },
-              { sx: p1.sx, sy: p1.sy },
-              { sx: p2.sx, sy: p2.sy },
-              { sx: p3.sx, sy: p3.sy },
+              p0,
+              p1,
+              p2,
+              p3,
             ],
             depth: (p0.depth + p1.depth + p2.depth + p3.depth) * 0.25,
             fill: shadeColor(rgb, tn.x, tn.y, tn.z, spec),
@@ -564,7 +542,7 @@ export default function App() {
           if (nLeft.z > -0.35) {
             items.push({
               kind: "face",
-              pts: ring0.map((pt) => ({ sx: pt.sx, sy: pt.sy })),
+              pts: ring0.map((pt) => (pt)),
               depth: c0.depth,
               fill: shadeColor(rgb, nLeft.x, nLeft.y, nLeft.z, spec * 0.7),
             });
@@ -572,7 +550,7 @@ export default function App() {
           if (nRight.z > -0.35) {
             items.push({
               kind: "face",
-              pts: ring1.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })),
+              pts: ring1.slice().reverse().map((pt) => (pt)),
               depth: c1.depth,
               fill: shadeColor(rgb, nRight.x, nRight.y, nRight.z, spec * 0.7),
             });
@@ -623,10 +601,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: out0[i].sx, sy: out0[i].sy },
-                { sx: out1[i].sx, sy: out1[i].sy },
-                { sx: out1[i + 1].sx, sy: out1[i + 1].sy },
-                { sx: out0[i + 1].sx, sy: out0[i + 1].sy },
+                out0[i],
+                out1[i],
+                out1[i + 1],
+                out0[i + 1],
               ],
               depth: (out0[i].depth + out1[i].depth + out1[i + 1].depth + out0[i + 1].depth) * 0.25,
               fill: shadeColor(rgb, tnOut.x, tnOut.y, tnOut.z, spec),
@@ -639,10 +617,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: in0[i].sx, sy: in0[i].sy },
-                { sx: in0[i + 1].sx, sy: in0[i + 1].sy },
-                { sx: in1[i + 1].sx, sy: in1[i + 1].sy },
-                { sx: in1[i].sx, sy: in1[i].sy },
+                in0[i],
+                in0[i + 1],
+                in1[i + 1],
+                in1[i],
               ],
               depth: (in0[i].depth + in0[i + 1].depth + in1[i + 1].depth + in1[i].depth) * 0.25,
               fill: shadeColor([rgb[0] * 0.72, rgb[1] * 0.75, rgb[2] * 0.82], tnIn.x, tnIn.y, tnIn.z, spec * 0.4),
@@ -653,10 +631,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: in0[i].sx, sy: in0[i].sy },
-                { sx: out0[i].sx, sy: out0[i].sy },
-                { sx: out0[i + 1].sx, sy: out0[i + 1].sy },
-                { sx: in0[i + 1].sx, sy: in0[i + 1].sy },
+                in0[i],
+                out0[i],
+                out0[i + 1],
+                in0[i + 1],
               ],
               depth: (in0[i].depth + out0[i].depth + out0[i + 1].depth + in0[i + 1].depth) * 0.25,
               fill: shadeColor(rgb, nL.x, nL.y, nL.z, spec * 0.65),
@@ -667,10 +645,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: in1[i].sx, sy: in1[i].sy },
-                { sx: in1[i + 1].sx, sy: in1[i + 1].sy },
-                { sx: out1[i + 1].sx, sy: out1[i + 1].sy },
-                { sx: out1[i].sx, sy: out1[i].sy },
+                in1[i],
+                in1[i + 1],
+                out1[i + 1],
+                out1[i],
               ],
               depth: (in1[i].depth + in1[i + 1].depth + out1[i + 1].depth + out1[i].depth) * 0.25,
               fill: shadeColor(rgb, nR.x, nR.y, nR.z, spec * 0.65),
@@ -683,10 +661,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: in0[0].sx, sy: in0[0].sy },
-              { sx: out0[0].sx, sy: out0[0].sy },
-              { sx: out1[0].sx, sy: out1[0].sy },
-              { sx: in1[0].sx, sy: in1[0].sy },
+              in0[0],
+              out0[0],
+              out1[0],
+              in1[0],
             ],
             depth: (in0[0].depth + out0[0].depth + out1[0].depth + in1[0].depth) * 0.25,
             fill: shadeColor(cutRgb, nStart.x, nStart.y, nStart.z, 0.35),
@@ -698,10 +676,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: in0[segs].sx, sy: in0[segs].sy },
-              { sx: in1[segs].sx, sy: in1[segs].sy },
-              { sx: out1[segs].sx, sy: out1[segs].sy },
-              { sx: out0[segs].sx, sy: out0[segs].sy },
+              in0[segs],
+              in1[segs],
+              out1[segs],
+              out0[segs],
             ],
             depth: (in0[segs].depth + in1[segs].depth + out1[segs].depth + out0[segs].depth) * 0.25,
             fill: shadeColor(cutRgb, nEnd.x, nEnd.y, nEnd.z, 0.35),
@@ -735,14 +713,15 @@ export default function App() {
         pushBox(-178, -168, 26, 30, bz - 4, bz + 4, [186, 196, 212], 0.65);
         pushBox(166, 176, 24, 28, bz - 4, bz + 4, [186, 196, 212], 0.65);
       }
-      pushHollowCylinderX(-193, -190, rScrewRoot * 0.72, 22, 16, [192, 152, 88], [192, 152, 88], 0.58);
-      pushHollowCylinderX(186, 189, rScrewRoot * 0.68, 20, 16, [192, 152, 88], [192, 152, 88], 0.58);
+      pushHollowCylinderX(-193, -190, rScrewRoot * 0.72, 22, 32, [192, 152, 88], [192, 152, 88], 0.58);
+      pushHollowCylinderX(186, 189, rScrewRoot * 0.68, 20, 32, [192, 152, 88], [192, 152, 88], 0.58);
 
       // 3. Motor Input Journal + Rotating Keyway Indicator
-      pushCylinderX(-224, -193, rScrewRoot * 0.68, 16, [188, 202, 220], 0.68, true);
+      pushCylinderX(-224, -193, rScrewRoot * 0.68, 30, [188, 202, 220], 0.68, true);
       const keyAng = animRef.current.theta;
-      const ky = Math.sin(keyAng) * (rScrewRoot * 0.68);
-      const kz = Math.cos(keyAng) * (rScrewRoot * 0.68);
+      const rKey = rScrewRoot * 0.68 + 0.4;
+      const ky = Math.sin(keyAng) * rKey;
+      const kz = Math.cos(keyAng) * rKey;
       const kp0 = project(-220, ky, kz);
       const kp1 = project(-198, ky, kz);
       const kp2 = project(-198, ky + Math.cos(keyAng) * 2.5, kz - Math.sin(keyAng) * 2.5);
@@ -750,22 +729,22 @@ export default function App() {
       items.push({
         kind: "face",
         pts: [
-          { sx: kp0.sx, sy: kp0.sy },
-          { sx: kp1.sx, sy: kp1.sy },
-          { sx: kp2.sx, sy: kp2.sy },
-          { sx: kp3.sx, sy: kp3.sy },
+          kp0,
+          kp1,
+          kp2,
+          kp3,
         ],
         depth: (kp0.depth + kp1.depth + kp2.depth + kp3.depth) * 0.25 - 1,
         fill: "#f59e0b",
       });
 
       // 4. Solid Hardened Steel Screw Core Shaft (with closed ends!)
-      pushCylinderX(-156, 156, rScrewRoot, 22, [166, 180, 200], 0.68, true);
+      pushCylinderX(-156, 156, rScrewRoot, 36, [166, 180, 200], 0.68, true);
 
       // 5. TRUE SOLID 3D Helical Thread Ridges (Crest + Left Flank + Right Flank connecting rScrewRoot -> rScrewCrest!)
       const visualPitch = clamp(p.lead * 1.45, 7.5, 22);
       const totalScrewLen = 304;
-      const numHelixSteps = Math.min(220, Math.round((totalScrewLen / visualPitch) * 12));
+      const numHelixSteps = Math.min(420, Math.round((totalScrewLen / visualPitch) * 24));
       const dTheta = ((totalScrewLen / visualPitch) * Math.PI * 2) / numHelixSteps;
       const dxStep = totalScrewLen / numHelixSteps;
       const crestHalfW = visualPitch * 0.16;
@@ -801,10 +780,10 @@ export default function App() {
         items.push({
           kind: "face",
           pts: [
-            { sx: cL0.sx, sy: cL0.sy },
-            { sx: cR0.sx, sy: cR0.sy },
-            { sx: cR1.sx, sy: cR1.sy },
-            { sx: cL1.sx, sy: cL1.sy },
+            cL0,
+            cR0,
+            cR1,
+            cL1,
           ],
           depth: (cL0.depth + cR0.depth + cR1.depth + cL1.depth) * 0.25,
           fill: shadeColor([214, 224, 238], tnCrest.x, tnCrest.y, tnCrest.z, 0.82),
@@ -815,10 +794,10 @@ export default function App() {
         items.push({
           kind: "face",
           pts: [
-            { sx: rL0.sx, sy: rL0.sy },
-            { sx: cL0.sx, sy: cL0.sy },
-            { sx: cL1.sx, sy: cL1.sy },
-            { sx: rL1.sx, sy: rL1.sy },
+            rL0,
+            cL0,
+            cL1,
+            rL1,
           ],
           depth: (rL0.depth + cL0.depth + cL1.depth + rL1.depth) * 0.25,
           fill: shadeColor([178, 192, 212], tnL.x, tnL.y, tnL.z, 0.6),
@@ -829,10 +808,10 @@ export default function App() {
         items.push({
           kind: "face",
           pts: [
-            { sx: cR0.sx, sy: cR0.sy },
-            { sx: rR0.sx, sy: rR0.sy },
-            { sx: rR1.sx, sy: rR1.sy },
-            { sx: cR1.sx, sy: cR1.sy },
+            cR0,
+            rR0,
+            rR1,
+            cR1,
           ],
           depth: (cR0.depth + rR0.depth + rR1.depth + cR1.depth) * 0.25,
           fill: shadeColor([178, 192, 212], tnR.x, tnR.y, tnR.z, 0.6),
@@ -855,10 +834,10 @@ export default function App() {
       const nutColor: [number, number, number] = [66, 122, 198];
       const cutColor: [number, number, number] = [218, 124, 58];
 
-      pushHollowCylinderX(nutX0, nutX1, rNutInner, rNutOuter, 24, nutColor, cutColor, 0.58, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX0 - 9, nutX0, rNutInner, rFlange, 24, [82, 138, 212], cutColor, 0.58, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX0 - 11.5, nutX0 - 9, rScrewCrest + 0.6, rNutInner + 1.5, 18, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
-      pushHollowCylinderX(nutX1, nutX1 + 2.5, rScrewCrest + 0.6, rNutInner + 1.5, 18, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0, nutX1, rNutInner, rNutOuter, 40, nutColor, cutColor, 0.58, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0 - 9, nutX0, rNutInner, rFlange, 40, [82, 138, 212], cutColor, 0.58, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX0 - 11.5, nutX0 - 9, rScrewCrest + 0.6, rNutInner + 1.5, 32, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
+      pushHollowCylinderX(nutX1, nutX1 + 2.5, rScrewCrest + 0.6, rNutInner + 1.5, 32, [36, 42, 54], [36, 42, 54], 0.22, nutAngStart, nutAngEnd);
 
       // 7. TRUE 3D Cylindrical External Return Tube + Recirculating Chrome Steel Balls
       const activeBallsCount = Math.round(p.turns * 10);
@@ -871,9 +850,9 @@ export default function App() {
       const tubeEndX = nutX + activeSpan * 0.48;
       const tubeArchR = rNutOuter + 8.5;
 
-      // Solid 3D 6-sided tubular return arch (semi-translucent brass glass tube so balls inside stay visible!)
-      const tubeSegs = 12;
-      const tubeSides = 6;
+      // Solid 3D 12-sided tubular return arch (semi-translucent brass glass tube so balls inside stay visible!)
+      const tubeSegs = 20;
+      const tubeSides = 12;
       const tubeR = rBall + 1.3;
       const saT = Math.sin(tubeAngle);
       const caT = Math.cos(tubeAngle);
@@ -904,10 +883,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: pA.sx, sy: pA.sy },
-              { sx: pB.sx, sy: pB.sy },
-              { sx: pC.sx, sy: pC.sy },
-              { sx: pD.sx, sy: pD.sy },
+              pA,
+              pB,
+              pC,
+              pD,
             ],
             depth: (pA.depth + pB.depth + pC.depth + pD.depth) * 0.25 + 1.5,
             fill: shadeColor([234, 179, 28], tn.x, tn.y, tn.z, 0.5),
@@ -943,64 +922,46 @@ export default function App() {
         }
 
         const pr = project(bx, by, bz);
-        const screenR = Math.max(2.8, (rBall * focal) / Math.max(80, pr.depth));
         items.push({
           kind: "ball",
-          sx: pr.sx,
-          sy: pr.sy,
-          r: screenR,
+          wx: bx,
+          wy: by,
+          wz: bz,
+          rWorld: rBall,
           depth: pr.depth,
           inTube,
         });
       }
 
-      items.sort((a, b) => b.depth - a.depth);
-
+      const projectZ = (x: number, y: number, z: number) => {
+        const pr = project(x, y, z);
+        return { x: pr.sx, y: pr.sy, z: pr.depth };
+      };
+      const zPolys: ZPoly[] = [];
       for (const item of items) {
         if (item.kind === "face") {
-          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = item.alpha;
-          ctx.beginPath();
-          ctx.moveTo(item.pts[0].sx, item.pts[0].sy);
-          for (let k = 1; k < item.pts.length; k++) {
-            ctx.lineTo(item.pts[k].sx, item.pts[k].sy);
-          }
-          ctx.closePath();
-          ctx.fillStyle = item.fill;
-          ctx.fill();
-          if (item.stroke) {
-            ctx.strokeStyle = item.stroke;
-            ctx.lineWidth = item.lineWidth ?? 0.8;
-            ctx.stroke();
-          }
-          if (item.alpha !== undefined && item.alpha < 1) ctx.globalAlpha = 1;
+          zPolys.push({
+            pts: item.pts.map((pt) => ({ x: pt.sx, y: pt.sy, z: pt.depth })),
+            fill: item.fill,
+            stroke: item.stroke,
+            lineWidth: item.lineWidth,
+            alpha: item.alpha,
+          });
         } else {
-          const grad = ctx.createRadialGradient(
-            item.sx - item.r * 0.32,
-            item.sy - item.r * 0.34,
-            item.r * 0.1,
-            item.sx,
-            item.sy,
-            item.r
+          pushSphereZPolys(
+            zPolys,
+            item.wx,
+            item.wy,
+            item.wz,
+            item.rWorld,
+            item.inTube ? [246, 200, 48] : [214, 226, 240],
+            projectZ,
+            transformNormal,
+            { latSegs: 6, lonSegs: 10, specBoost: 0.78, yUp: true },
           );
-          if (item.inTube) {
-            grad.addColorStop(0, "#fef9c3");
-            grad.addColorStop(0.42, "#facc15");
-            grad.addColorStop(1, "#854d0e");
-          } else {
-            grad.addColorStop(0, "#ffffff");
-            grad.addColorStop(0.35, "#dce6f5");
-            grad.addColorStop(0.78, "#64748b");
-            grad.addColorStop(1, "#1e293b");
-          }
-          ctx.beginPath();
-          ctx.arc(item.sx, item.sy, item.r, 0, Math.PI * 2);
-          ctx.fillStyle = grad;
-          ctx.fill();
-          ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
-          ctx.lineWidth = 0.7;
-          ctx.stroke();
         }
       }
+      renderPolysZBuffer(ctx, cssW, cssH, dpr, zPolys, { largerZCloser: false, camDist });
 
       // 8. Clean Adaptive 3D Callouts
       if (p.showLabels && !p.pureMode) {

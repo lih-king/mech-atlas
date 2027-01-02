@@ -12,6 +12,7 @@ import {
   Table,
   Text,
   Toggle,
+  shadeStudioMetal,
   useCallback,
   useEffect,
   useMemo,
@@ -22,6 +23,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, smoothWheelZoom, type ZPoly } from "../render3d";
 
 // ============================================================================
 // 螺旋千斤顶 (Trapezoidal Screw Jack) 3D 实体化交互实验台 (v2 实体封闭建模 + UI 升级)
@@ -45,7 +47,7 @@ interface Projected {
 
 interface Face3D {
   kind: "face";
-  pts: { sx: number; sy: number }[];
+  pts: Projected[];
   depth: number;
   fill: string;
   stroke?: string;
@@ -91,31 +93,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function shadeColor(baseRgb: [number, number, number], nx: number, ny: number, nz: number, specStrength = 0.48): string {
-  const lx = 0.46;
-  const ly = 0.72;
-  const lz = 0.52;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const uz = nz / len;
-
-  const ndl = Math.max(0, ux * lx + uy * ly + uz * lz);
-  const rim = Math.max(0, -(ux * 0.48 + uy * 0.32 - uz * 0.82)) * 0.24;
-
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hlen = Math.hypot(hx, hy, hz);
-  const ndh = Math.max(0, (ux * hx + uy * hy + uz * hz) / hlen);
-  const spec = Math.pow(ndh, 22) * specStrength * 255;
-
-  const ambient = 0.32;
-  const diff = ambient + ndl * 0.66 + rim;
-
-  const r = clamp(Math.round(baseRgb[0] * diff + spec), 0, 255);
-  const g = clamp(Math.round(baseRgb[1] * diff + spec), 0, 255);
-  const b = clamp(Math.round(baseRgb[2] * diff + spec), 0, 255);
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(baseRgb, nx, ny, nz, specStrength, true);
 }
 
 export default function App() {
@@ -304,7 +282,7 @@ export default function App() {
       const pts = Array.from(d.pointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (d.lastPinchDist > 0) {
-        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.62, 2.3);
+        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.62, 2.8);
       }
       d.lastPinchDist = dist;
       return;
@@ -330,10 +308,9 @@ export default function App() {
     if (d.pointers.size < 2) d.lastPinchDist = 0;
   }, []);
 
-  const handleWheel = useCallback((e: { deltaY: number; preventDefault: () => void }) => {
+  const handleWheel = useCallback((e: { deltaY: number; deltaMode?: number; preventDefault: () => void }) => {
     e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.92 : 1.08;
-    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.62, 2.3);
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode ?? 0, 0.62, 2.8);
   }, []);
 
   useCanvasWheel(canvasRef, handleWheel);
@@ -524,10 +501,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: outB[i].sx, sy: outB[i].sy },
-                { sx: outB[i + 1].sx, sy: outB[i + 1].sy },
-                { sx: outT[i + 1].sx, sy: outT[i + 1].sy },
-                { sx: outT[i].sx, sy: outT[i].sy },
+                outB[i],
+                outB[i + 1],
+                outT[i + 1],
+                outT[i],
               ],
               depth: (outB[i].depth + outB[i + 1].depth + outT[i + 1].depth + outT[i].depth) * 0.25,
               fill: shadeColor(rgb, tnOut.x, tnOut.y, tnOut.z, spec),
@@ -540,10 +517,10 @@ export default function App() {
               items.push({
                 kind: "face",
                 pts: [
-                  { sx: inB[i].sx, sy: inB[i].sy },
-                  { sx: inT[i].sx, sy: inT[i].sy },
-                  { sx: inT[i + 1].sx, sy: inT[i + 1].sy },
-                  { sx: inB[i + 1].sx, sy: inB[i + 1].sy },
+                  inB[i],
+                  inT[i],
+                  inT[i + 1],
+                  inB[i + 1],
                 ],
                 depth: (inB[i].depth + inT[i].depth + inT[i + 1].depth + inB[i + 1].depth) * 0.25,
                 fill: shadeColor([rgb[0] * 0.72, rgb[1] * 0.74, rgb[2] * 0.78], tnIn.x, tnIn.y, tnIn.z, spec * 0.4),
@@ -555,10 +532,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: inT[i].sx, sy: inT[i].sy },
-                { sx: outT[i].sx, sy: outT[i].sy },
-                { sx: outT[i + 1].sx, sy: outT[i + 1].sy },
-                { sx: inT[i + 1].sx, sy: inT[i + 1].sy },
+                inT[i],
+                outT[i],
+                outT[i + 1],
+                inT[i + 1],
               ],
               depth: (inT[i].depth + outT[i].depth + outT[i + 1].depth + inT[i + 1].depth) * 0.25,
               fill: shadeColor(rgb, nTop.x, nTop.y, nTop.z, spec * 0.75),
@@ -569,10 +546,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: inB[i].sx, sy: inB[i].sy },
-                { sx: inB[i + 1].sx, sy: inB[i + 1].sy },
-                { sx: outB[i + 1].sx, sy: outB[i + 1].sy },
-                { sx: outB[i].sx, sy: outB[i].sy },
+                inB[i],
+                inB[i + 1],
+                outB[i + 1],
+                outB[i],
               ],
               depth: (inB[i].depth + inB[i + 1].depth + outB[i + 1].depth + outB[i].depth) * 0.25,
               fill: shadeColor(rgb, nBot.x, nBot.y, nBot.z, spec * 0.6),
@@ -585,10 +562,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: inB[0].sx, sy: inB[0].sy },
-              { sx: outB[0].sx, sy: outB[0].sy },
-              { sx: outT[0].sx, sy: outT[0].sy },
-              { sx: inT[0].sx, sy: inT[0].sy },
+              inB[0],
+              outB[0],
+              outT[0],
+              inT[0],
             ],
             depth: (inB[0].depth + outB[0].depth + outT[0].depth + inT[0].depth) * 0.25,
             fill: shadeColor(cutRgb, nS.x, nS.y, nS.z, 0.35),
@@ -600,10 +577,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: inB[segs].sx, sy: inB[segs].sy },
-              { sx: inT[segs].sx, sy: inT[segs].sy },
-              { sx: outT[segs].sx, sy: outT[segs].sy },
-              { sx: outB[segs].sx, sy: outB[segs].sy },
+              inB[segs],
+              inT[segs],
+              outT[segs],
+              outB[segs],
             ],
             depth: (inB[segs].depth + inT[segs].depth + outT[segs].depth + outB[segs].depth) * 0.25,
             fill: shadeColor(cutRgb, nE.x, nE.y, nE.z, 0.35),
@@ -626,7 +603,7 @@ export default function App() {
         const dirZ = Math.cos(angle);
         const perpX = Math.cos(angle);
         const perpZ = -Math.sin(angle);
-        const segs = 12;
+        const segs = 24;
         const ring0: Projected[] = [];
         const ring1: Projected[] = [];
         for (let i = 0; i <= segs; i++) {
@@ -647,10 +624,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: ring0[i].sx, sy: ring0[i].sy },
-              { sx: ring1[i].sx, sy: ring1[i].sy },
-              { sx: ring1[i + 1].sx, sy: ring1[i + 1].sy },
-              { sx: ring0[i + 1].sx, sy: ring0[i + 1].sy },
+              ring0[i],
+              ring1[i],
+              ring1[i + 1],
+              ring0[i + 1],
             ],
             depth: (ring0[i].depth + ring1[i].depth + ring1[i + 1].depth + ring0[i + 1].depth) * 0.25,
             fill: shadeColor(rgb, tn.x, tn.y, tn.z, 0.72),
@@ -660,7 +637,7 @@ export default function App() {
         if (tnEnd.z > -0.35) {
           items.push({
             kind: "face",
-            pts: ring1.map((pt) => ({ sx: pt.sx, sy: pt.sy })),
+            pts: ring1.map((pt) => (pt)),
             depth: ring1[0].depth,
             fill: shadeColor(rgb, tnEnd.x, tnEnd.y, tnEnd.z, 0.65),
           });
@@ -669,7 +646,7 @@ export default function App() {
         if (tnStart.z > -0.35) {
           items.push({
             kind: "face",
-            pts: ring0.slice().reverse().map((pt) => ({ sx: pt.sx, sy: pt.sy })),
+            pts: ring0.slice().reverse().map((pt) => (pt)),
             depth: ring0[0].depth,
             fill: shadeColor(rgb, tnStart.x, tnStart.y, tnStart.z, 0.6),
           });
@@ -687,18 +664,18 @@ export default function App() {
       const cutEnd = p.cutaway ? Math.PI * 2 - 0.65 : Math.PI * 2;
 
       // 1. Cast-Iron Base (solid closed hollow housing)
-      pushHollowFrustumY(floorY, -96, rCavity, rCavity, 74, 68, 28, [58, 70, 88], [156, 98, 62], 0.28, cutStart, cutEnd);
-      pushHollowFrustumY(-96, -6, rCavity, rCavity, 58, rNutOuter + 4, 28, [66, 80, 100], [164, 104, 66], 0.32, cutStart, cutEnd);
+      pushHollowFrustumY(floorY, -96, rCavity, rCavity, 74, 68, 44, [58, 70, 88], [156, 98, 62], 0.28, cutStart, cutEnd);
+      pushHollowFrustumY(-96, -6, rCavity, rCavity, 58, rNutOuter + 4, 44, [66, 80, 100], [164, 104, 66], 0.32, cutStart, cutEnd);
 
       // 2. Bronze Fixed Nut Sleeve
       const nutY0 = -6;
       const nutY1 = 34;
-      pushHollowFrustumY(nutY0, nutY1 - 8, rNutRoot, rNutRoot, rNutOuter, rNutOuter, 28, [196, 152, 74], [228, 178, 92], 0.62, cutStart, cutEnd);
-      pushHollowFrustumY(nutY1 - 8, nutY1, rNutRoot, rNutRoot, rFlange, rFlange, 28, [208, 164, 84], [234, 188, 102], 0.65, cutStart, cutEnd);
+      pushHollowFrustumY(nutY0, nutY1 - 8, rNutRoot, rNutRoot, rNutOuter, rNutOuter, 44, [196, 152, 74], [228, 178, 92], 0.62, cutStart, cutEnd);
+      pushHollowFrustumY(nutY1 - 8, nutY1, rNutRoot, rNutRoot, rFlange, rFlange, 44, [208, 164, 84], [234, 188, 102], 0.65, cutStart, cutEnd);
 
       // 3. TRUE SOLID 3D Internal Trapezoidal Nut Teeth (Crest + Upper Flank + Lower Flank!)
       if (p.cutaway) {
-        const nutToothSegs = 14;
+        const nutToothSegs = 28;
         const nutStep = (cutEnd - cutStart) / nutToothSegs;
         for (let yTooth = nutY0 + pVis * 0.5; yTooth <= nutY1 - pVis * 0.35; yTooth += pVis) {
           const tipHalfH = pVis * 0.16;
@@ -733,7 +710,7 @@ export default function App() {
             // Inner crest face
             items.push({
               kind: "face",
-              pts: [{ sx: tB0.sx, sy: tB0.sy }, { sx: tB1.sx, sy: tB1.sy }, { sx: tT1.sx, sy: tT1.sy }, { sx: tT0.sx, sy: tT0.sy }],
+              pts: [tB0, tB1, tT1, tT0],
               depth: (tB0.depth + tB1.depth + tT1.depth + tT0.depth) * 0.25,
               fill: shadeColor([182, 138, 60], tnIn.x, tnIn.y, tnIn.z, 0.55),
             });
@@ -741,7 +718,7 @@ export default function App() {
             const tnUp = transformNormal(-Math.sin(am) * 0.35, 0.92, -Math.cos(am) * 0.35);
             items.push({
               kind: "face",
-              pts: [{ sx: tT0.sx, sy: tT0.sy }, { sx: tT1.sx, sy: tT1.sy }, { sx: bT1.sx, sy: bT1.sy }, { sx: bT0.sx, sy: bT0.sy }],
+              pts: [tT0, tT1, bT1, bT0],
               depth: (tT0.depth + tT1.depth + bT1.depth + bT0.depth) * 0.25,
               fill: shadeColor([204, 160, 78], tnUp.x, tnUp.y, tnUp.z, 0.5),
             });
@@ -749,7 +726,7 @@ export default function App() {
             const tnDn = transformNormal(-Math.sin(am) * 0.35, -0.92, -Math.cos(am) * 0.35);
             items.push({
               kind: "face",
-              pts: [{ sx: bB0.sx, sy: bB0.sy }, { sx: bB1.sx, sy: bB1.sy }, { sx: tB1.sx, sy: tB1.sy }, { sx: tB0.sx, sy: tB0.sy }],
+              pts: [bB0, bB1, tB1, tB0],
               depth: (bB0.depth + bB1.depth + tB1.depth + tB0.depth) * 0.25,
               fill: shadeColor([154, 114, 46], tnDn.x, tnDn.y, tnDn.z, 0.45),
             });
@@ -760,10 +737,10 @@ export default function App() {
       // 4. Solid Hardened Steel Screw Core Shaft
       const screwY0 = -88 + liftVis;
       const screwY1 = 50 + liftVis;
-      pushHollowFrustumY(screwY0, screwY1, 0, 0, rRoot, rRoot, 22, [156, 172, 194], [156, 172, 194], 0.7, 0, Math.PI * 2);
+      pushHollowFrustumY(screwY0, screwY1, 0, 0, rRoot, rRoot, 36, [156, 172, 194], [156, 172, 194], 0.7, 0, Math.PI * 2);
 
       // 5. TRUE SOLID 3D External Trapezoidal Thread Prisms (Outer Crest + Upper Flank + Lower Flank!)
-      const helixSegsPerTurn = 14;
+      const helixSegsPerTurn = 30;
       const dA = (Math.PI * 2) / helixSegsPerTurn;
       const crestHalfH = pVis * 0.16;
       const rootHalfH = pVis * 0.28;
@@ -802,7 +779,7 @@ export default function App() {
           // Outer crest
           items.push({
             kind: "face",
-            pts: [{ sx: cB0.sx, sy: cB0.sy }, { sx: cB1.sx, sy: cB1.sy }, { sx: cT1.sx, sy: cT1.sy }, { sx: cT0.sx, sy: cT0.sy }],
+            pts: [cB0, cB1, cT1, cT0],
             depth: (cB0.depth + cB1.depth + cT1.depth + cT0.depth) * 0.25,
             fill: shadeColor([212, 224, 238], tn.x, tn.y, tn.z, 0.82),
           });
@@ -810,7 +787,7 @@ export default function App() {
           const tnUp = transformNormal(sam * 0.35, 0.92, cam * 0.35);
           items.push({
             kind: "face",
-            pts: [{ sx: rT0.sx, sy: rT0.sy }, { sx: cT0.sx, sy: cT0.sy }, { sx: cT1.sx, sy: cT1.sy }, { sx: rT1.sx, sy: rT1.sy }],
+            pts: [rT0, cT0, cT1, rT1],
             depth: (rT0.depth + cT0.depth + cT1.depth + rT1.depth) * 0.25,
             fill: shadeColor([188, 202, 220], tnUp.x, tnUp.y, tnUp.z, 0.65),
           });
@@ -818,7 +795,7 @@ export default function App() {
           const tnDn = transformNormal(sam * 0.35, -0.92, cam * 0.35);
           items.push({
             kind: "face",
-            pts: [{ sx: cB0.sx, sy: cB0.sy }, { sx: rB0.sx, sy: rB0.sy }, { sx: rB1.sx, sy: rB1.sy }, { sx: cB1.sx, sy: cB1.sy }],
+            pts: [cB0, rB0, rB1, cB1],
             depth: (cB0.depth + rB0.depth + rB1.depth + cB1.depth) * 0.25,
             fill: shadeColor([154, 168, 188], tnDn.x, tnDn.y, tnDn.z, 0.55),
           });
@@ -829,7 +806,7 @@ export default function App() {
       const headY0 = screwY1;
       const headY1 = screwY1 + 26;
       const rHead = rCrest + 5.5;
-      pushHollowFrustumY(headY0, headY1, 0, 0, rHead, rHead, 22, [96, 128, 174], [96, 128, 174], 0.62, 0, Math.PI * 2);
+      pushHollowFrustumY(headY0, headY1, 0, 0, rHead, rHead, 36, [96, 128, 174], [96, 128, 174], 0.62, 0, Math.PI * 2);
 
       const handleY = (headY0 + headY1) * 0.5;
       const handleAngle = animRef.current.theta;
@@ -838,25 +815,16 @@ export default function App() {
       pushLeverBar(handleY, handleAngle, 108, 134, 6.8, [226, 134, 52]);
 
       const capY0 = headY1;
-      pushHollowFrustumY(capY0, capY0 + 4, 0, 0, rHead * 0.85, rHead * 0.85, 20, [212, 168, 78], [212, 168, 78], 0.65, 0, Math.PI * 2);
-      pushHollowFrustumY(capY0 + 4, capY0 + 18, 0, 0, rHead + 12, rHead + 15, 24, [74, 88, 108], [74, 88, 108], 0.45, 0, Math.PI * 2);
+      pushHollowFrustumY(capY0, capY0 + 4, 0, 0, rHead * 0.85, rHead * 0.85, 32, [212, 168, 78], [212, 168, 78], 0.65, 0, Math.PI * 2);
+      pushHollowFrustumY(capY0 + 4, capY0 + 18, 0, 0, rHead + 12, rHead + 15, 40, [74, 88, 108], [74, 88, 108], 0.45, 0, Math.PI * 2);
 
-      items.sort((a, b) => b.depth - a.depth);
-      for (const f of items) {
-        ctx.beginPath();
-        ctx.moveTo(f.pts[0].sx, f.pts[0].sy);
-        for (let k = 1; k < f.pts.length; k++) {
-          ctx.lineTo(f.pts[k].sx, f.pts[k].sy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.8;
-          ctx.stroke();
-        }
-      }
+      const zPolys: ZPoly[] = items.map((f) => ({
+        pts: f.pts.map((pt) => ({ x: pt.sx, y: pt.sy, z: pt.depth })),
+        fill: f.fill,
+        stroke: f.stroke,
+        lineWidth: f.lineWidth,
+      }));
+      renderPolysZBuffer(ctx, cssW, cssH, dpr, zPolys, { largerZCloser: false, camDist });
 
       if (p.showForces && !p.pureMode) {
         const fTop = project(0, capY0 + 58, 0);

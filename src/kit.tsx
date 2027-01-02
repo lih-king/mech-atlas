@@ -14,61 +14,153 @@ export const useRef = React.useRef;
 export const useMemo = React.useMemo;
 export const useCallback = React.useCallback;
 
-const THEME = {
-  kind: "light" as "light" | "dark",
+export {
+  shadeStudioMetal,
+  fillAndSealFace,
+  drawStudioBackdrop,
+  drawStudioCallout,
+  type RGBTuple,
+} from "./render3d";
+
+export type ThemeKind = "light" | "dark";
+export type WorkbenchMode = "split" | "stack";
+
+const FONT_SANS =
+  '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", system-ui, sans-serif';
+const FONT_MONO = '"IBM Plex Mono", "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace';
+
+export const LIGHT_THEME = {
+  kind: "light" as ThemeKind,
   text: {
-    primary: "#1c2834",
-    secondary: "#4b5b6a",
-    tertiary: "#526372",
-    danger: "#b42318",
-    success: "#0f7a4a",
-    accent: "#1d4e89",
+    primary: "#132030",
+    secondary: "#425466",
+    tertiary: "#5c7084",
+    danger: "#c81e1e",
+    success: "#0d7a4e",
+    accent: "#1a56db",
   },
   border: {
-    default: "#c9d3dc",
-    subtle: "#e2e8ee",
-    weak: "#e8eef3",
-    strong: "#9aabba",
+    default: "#c5d2df",
+    subtle: "#dde6ef",
+    weak: "#e6edf4",
+    strong: "#93a8bc",
   },
   bg: {
     base: "#ffffff",
-    subtle: "#f4f7fa",
+    subtle: "#f3f7fb",
   },
   fill: {
-    accent: "#1d4e89",
+    accent: "#1a56db",
   },
-  radius: { md: 8, xl: 14 },
+  radius: { md: 10, xl: 14 },
   font: {
-    family: '"Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", sans-serif',
+    family: FONT_SANS,
     body: { fontSize: 14 },
     body2: { fontSize: 13 },
-    mono: '"IBM Plex Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace',
+    mono: FONT_MONO,
     caption: { fontSize: 12 },
     label: { fontSize: 13 },
   },
   weight: { semibold: 600 },
   dataviz: {
     categorical: [
-      "#1d4e89",
-      "#c2410c",
-      "#0f766e",
-      "#b45309",
+      "#1a56db",
+      "#d9580d",
+      "#0d8a7e",
+      "#b8620a",
       "#6d28d9",
-      "#0e7490",
-      "#be185d",
+      "#0b7fab",
+      "#c2185b",
       "#4d7c0f",
       "#475569",
-      "#c2410c",
+      "#d9580d",
       "#4338ca",
-      "#0f766e",
+      "#0d8a7e",
     ],
     areaAlpha: 0.14,
-    negative: "#b42318",
+    negative: "#c81e1e",
   },
 };
 
+export const DARK_THEME: typeof LIGHT_THEME = {
+  kind: "dark",
+  text: {
+    primary: "#e6eef8",
+    secondary: "#9fb2c8",
+    tertiary: "#7b90a8",
+    danger: "#f87171",
+    success: "#34d399",
+    accent: "#38bdf8",
+  },
+  border: {
+    default: "#28394f",
+    subtle: "#1e2c3f",
+    weak: "#192536",
+    strong: "#3d5370",
+  },
+  bg: {
+    base: "#111a28",
+    subtle: "#162234",
+  },
+  fill: {
+    accent: "#0284c7",
+  },
+  radius: { md: 10, xl: 14 },
+  font: {
+    family: FONT_SANS,
+    body: { fontSize: 14 },
+    body2: { fontSize: 13 },
+    mono: FONT_MONO,
+    caption: { fontSize: 12 },
+    label: { fontSize: 13 },
+  },
+  weight: { semibold: 600 },
+  dataviz: {
+    categorical: [
+      "#38bdf8",
+      "#fb923c",
+      "#2dd4bf",
+      "#fbbf24",
+      "#a78bfa",
+      "#22d3ee",
+      "#f472b6",
+      "#a3e635",
+      "#94a3b8",
+      "#fb923c",
+      "#818cf8",
+      "#2dd4bf",
+    ],
+    areaAlpha: 0.18,
+    negative: "#f87171",
+  },
+};
+
+const ThemeContext = React.createContext<typeof LIGHT_THEME>(LIGHT_THEME);
+const WorkbenchContext = React.createContext<WorkbenchMode>("split");
+
+export function GrokThemeProvider({
+  mode,
+  workbench = "split",
+  children,
+}: {
+  mode: ThemeKind;
+  workbench?: WorkbenchMode;
+  children: ReactNode;
+}) {
+  const theme = mode === "dark" ? DARK_THEME : LIGHT_THEME;
+  return (
+    <ThemeContext.Provider value={theme}>
+      <WorkbenchContext.Provider value={workbench}>{children}</WorkbenchContext.Provider>
+    </ThemeContext.Provider>
+  );
+}
+
 export function useGrokTheme() {
-  return THEME;
+  return React.useContext(ThemeContext);
+}
+
+export function useWorkbenchMode() {
+  return React.useContext(WorkbenchContext);
 }
 
 export function useCanvasWheel(
@@ -107,30 +199,98 @@ export function useCanvasResize(ref: React.RefObject<HTMLElement | null>): numbe
 
 type Tone = "info" | "success" | "warning" | "danger" | "neutral" | string;
 
-const TONE_COLOR: Record<string, string> = {
-  info: "#1d4e89",
-  success: "#0f7a4a",
-  warning: "#b45309",
-  danger: "#b42318",
-  neutral: "#4b5b6a",
+const TONE_LIGHT: Record<string, string> = {
+  info: "#1a56db",
+  success: "#0d7a4e",
+  warning: "#b8620a",
+  danger: "#c81e1e",
+  neutral: "#425466",
 };
 
-function toneColor(tone?: Tone) {
-  if (!tone) return THEME.text.primary;
-  return TONE_COLOR[tone] ?? THEME.text.primary;
+const TONE_DARK: Record<string, string> = {
+  info: "#38bdf8",
+  success: "#34d399",
+  warning: "#fbbf24",
+  danger: "#f87171",
+  neutral: "#9fb2c8",
+};
+
+function toneColor(tone: Tone | undefined, isDark: boolean) {
+  const palette = isDark ? TONE_DARK : TONE_LIGHT;
+  const fallback = isDark ? DARK_THEME.text.primary : LIGHT_THEME.text.primary;
+  if (!tone) return fallback;
+  return palette[tone] ?? fallback;
 }
 
-function cellText(cell: unknown): ReactNode {
+function renderCellText(cell: unknown, isDark: boolean): ReactNode {
   if (cell && typeof cell === "object" && !Array.isArray(cell) && "text" in (cell as object)) {
     const typed = cell as { text: ReactNode; tone?: Tone };
-    return <span style={{ color: toneColor(typed.tone), fontWeight: typed.tone ? 600 : 400 }}>{typed.text}</span>;
+    return (
+      <span style={{ color: toneColor(typed.tone, isDark), fontWeight: typed.tone ? 600 : 400 }}>
+        {typed.text}
+      </span>
+    );
   }
   return cell as ReactNode;
 }
 
+function flattenRenderableChildren(children: ReactNode): ReactNode[] {
+  const out: ReactNode[] = [];
+  const walk = (nodes: ReactNode) => {
+    React.Children.forEach(nodes, (child) => {
+      if (child === null || child === undefined || typeof child === "boolean") return;
+      if (React.isValidElement<{ children?: ReactNode }>(child) && child.type === React.Fragment) {
+        walk(child.props.children);
+        return;
+      }
+      out.push(child);
+    });
+  };
+  walk(children);
+  return out;
+}
+
+function getSectionHeading(node: ReactNode): string {
+  if (!React.isValidElement<{ heading?: ReactNode }>(node)) return "";
+  const h = node.props.heading;
+  return typeof h === "string" ? h : "";
+}
+
+type InspectorTab = {
+  id: string;
+  label: string;
+  nodes: ReactNode[];
+};
+
+function buildInspectorTabs(rest: ReactNode[]): InspectorTab[] {
+  if (rest.length <= 2) {
+    return [{ id: "main", label: "参数与数据", nodes: rest }];
+  }
+  const primaryNodes = rest.slice(0, 2);
+  if (rest.length === 3) {
+    const h2 = getSectionHeading(rest[2]);
+    const tab2Label = /曲线|分布|效率|对比|结构/.test(h2) ? "曲线与参考" : "原理与公式";
+    return [
+      { id: "main", label: "调节与数据", nodes: primaryNodes },
+      { id: "ref", label: tab2Label, nodes: [rest[2]] },
+    ];
+  }
+  const h2 = getSectionHeading(rest[2]);
+  const tab2Label = /校验|装配/.test(h2)
+    ? "装配校验"
+    : /曲线|简图|图/.test(h2)
+      ? "曲线分析"
+      : "分析与图表";
+  return [
+    { id: "main", label: "调节与数据", nodes: primaryNodes },
+    { id: "analysis", label: tab2Label, nodes: [rest[2]] },
+    { id: "ref", label: "原理与公式", nodes: rest.slice(3) },
+  ];
+}
+
 export function Page({
   title,
-  summary,
+  summary: _summary,
   children,
   width,
   lang,
@@ -141,11 +301,65 @@ export function Page({
   width?: string;
   lang?: string;
 }) {
+  const workbench = useWorkbenchMode();
+  const items = flattenRenderableChildren(children);
+  const primary = items[0] ?? null;
+  const rest = items.slice(1).filter((node) => {
+    if (React.isValidElement(node) && node.type === Divider) return false;
+    return true;
+  });
+
+  const tabs = React.useMemo(() => buildInspectorTabs(rest), [rest]);
+  const [activeTab, setActiveTab] = React.useState(0);
+
+  React.useEffect(() => {
+    setActiveTab(0);
+  }, [title]);
+
+  const safeTab = activeTab < tabs.length ? activeTab : 0;
+  const canSplit = workbench === "split" && primary !== null && rest.length > 0;
+  const showTabs = tabs.length > 1;
+
+  const inspectorPanel =
+    rest.length > 0 ? (
+      <div className="gk-inspector-shell">
+        {showTabs ? (
+          <div className="gk-inspector-tabs" role="tablist" aria-label="实验台信息面板">
+            {tabs.map((tab, idx) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={idx === safeTab}
+                className={`gk-inspector-tab${idx === safeTab ? " is-active" : ""}`}
+                onClick={() => setActiveTab(idx)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="gk-inspector-body">{tabs[safeTab]?.nodes}</div>
+      </div>
+    ) : null;
+
   return (
-    <article className={`gk-page${width === "wide" ? " gk-page-wide" : ""}`} lang={lang}>
-      {title ? <h1 className="gk-page-title">{title}</h1> : null}
-      {summary ? <p className="gk-page-summary">{summary}</p> : null}
-      <div className="gk-page-body">{children}</div>
+    <article
+      className={`gk-page${width === "wide" ? " gk-page-wide" : ""}${canSplit ? " gk-page-split" : ""}`}
+      lang={lang}
+    >
+      {title ? <h1 className="sr-only">{title}</h1> : null}
+      {canSplit ? (
+        <div className="gk-workbench">
+          <div className="gk-workbench-stage">{primary}</div>
+          <div className="gk-workbench-inspector">{inspectorPanel}</div>
+        </div>
+      ) : (
+        <div className="gk-page-body">
+          {primary ? <div className="gk-stage-single">{primary}</div> : null}
+          {inspectorPanel}
+        </div>
+      )}
     </article>
   );
 }
@@ -167,24 +381,32 @@ export function Section({
 }) {
   const [open, setOpen] = React.useState(defaultOpen);
   const shown = collapsible ? open : true;
+  const hasHead = Boolean(heading || caption || actions);
   return (
     <section className="gk-section">
-      <div className="gk-section-head">
-        <div className="gk-section-titles">
-          {heading ? (
-            collapsible ? (
-              <button type="button" className="gk-section-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-                <span className={`gk-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+      {hasHead ? (
+        <div className={`gk-section-head${!shown ? " is-collapsed" : ""}`}>
+          <div className="gk-section-titles">
+            {heading ? (
+              collapsible ? (
+                <button
+                  type="button"
+                  className="gk-section-toggle"
+                  onClick={() => setOpen((v) => !v)}
+                  aria-expanded={open}
+                >
+                  <span className={`gk-caret${open ? " is-open" : ""}`} aria-hidden="true" />
+                  <h2>{heading}</h2>
+                </button>
+              ) : (
                 <h2>{heading}</h2>
-              </button>
-            ) : (
-              <h2>{heading}</h2>
-            )
-          ) : null}
-          {caption && shown ? <p className="gk-section-caption">{caption}</p> : null}
+              )
+            ) : null}
+            {caption && shown ? <p className="gk-section-caption">{caption}</p> : null}
+          </div>
+          {actions ? <div className="gk-section-actions">{actions}</div> : null}
         </div>
-        {actions ? <div className="gk-section-actions">{actions}</div> : null}
-      </div>
+      ) : null}
       {shown ? <div className="gk-section-body">{children}</div> : null}
     </section>
   );
@@ -299,7 +521,13 @@ function ButtonIcon({ name, isPause }: { name?: string; isPause?: boolean }) {
           strokeWidth="1.6"
           strokeLinecap="round"
         />
-        <path d="M11.1 1.8v3.2H8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path
+          d="M11.1 1.8v3.2H8"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
       </svg>
     );
   }
@@ -327,7 +555,7 @@ export function Button({
   const dataAction =
     icon === "play"
       ? "play-toggle"
-      : /复位视角|重置/.test(labelText)
+      : /复位视角|复位|重置/.test(labelText)
         ? "reset-view"
         : undefined;
   return (
@@ -373,6 +601,8 @@ export function Table({
   rows?: unknown[][];
   align?: Array<"start" | "center" | "end" | "left" | "right" | string>;
 }) {
+  const theme = useGrokTheme();
+  const isDark = theme.kind === "dark";
   const alignOf = (i: number) => {
     const a = align?.[i];
     if (a === "end" || a === "right") return "right" as const;
@@ -396,7 +626,7 @@ export function Table({
             <tr key={i}>
               {(row ?? []).map((cell, j) => (
                 <td key={j} style={{ textAlign: alignOf(j) }}>
-                  {cellText(cell)}
+                  {renderCellText(cell, isDark)}
                 </td>
               ))}
             </tr>
@@ -487,14 +717,19 @@ export function Metrics({
   items?: Array<{ label?: ReactNode; value?: unknown; detail?: ReactNode; tone?: Tone }>;
   metrics?: Array<{ label?: ReactNode; value?: unknown; detail?: ReactNode; tone?: Tone }>;
 }) {
+  const theme = useGrokTheme();
+  const isDark = theme.kind === "dark";
   const list = metrics ?? items ?? [];
   return (
     <div className="gk-metrics">
       {list.map((m, i) => (
         <div className={`gk-metric${m.tone ? ` gk-metric-${m.tone}` : ""}`} key={i}>
           <div className="gk-metric-label">{m.label}</div>
-          <div className="gk-metric-value" style={{ color: m.tone ? toneColor(m.tone) : undefined }}>
-            {cellText(m.value)}
+          <div
+            className="gk-metric-value"
+            style={{ color: m.tone ? toneColor(m.tone, isDark) : undefined }}
+          >
+            {renderCellText(m.value, isDark)}
           </div>
           {m.detail ? <div className="gk-metric-detail">{m.detail}</div> : null}
         </div>
@@ -609,12 +844,16 @@ export function LineChart({
   secondary?: { label?: string; values?: number[] };
   series?: Array<{ data?: unknown; points?: unknown; name?: string }>;
 }) {
+  const theme = useGrokTheme();
+  const gradId = React.useId();
   const primary = asPoints(points ?? series?.[0]?.data ?? series?.[0]?.points);
   const extra: { name: string; values: number[] }[] = [];
   for (const line of lines ?? []) {
     extra.push({ name: line.label ?? "系列", values: (line.values ?? []).map(Number) });
   }
-  if (secondary?.values) extra.push({ name: secondary.label ?? "对照", values: secondary.values.map(Number) });
+  if (secondary?.values) {
+    extra.push({ name: secondary.label ?? "对照", values: secondary.values.map(Number) });
+  }
   if (series && series.length > 1) {
     for (const s of series.slice(1)) {
       extra.push({
@@ -624,14 +863,18 @@ export function LineChart({
     }
   }
 
-  const allValues = [...primary.map((p) => p.value), ...extra.flatMap((s) => s.values)].filter((n) => Number.isFinite(n));
+  const allValues = [...primary.map((p) => p.value), ...extra.flatMap((s) => s.values)].filter(
+    (n) => Number.isFinite(n),
+  );
   const yMin = Number.isFinite(floor as number) ? (floor as number) : Math.min(0, ...allValues, 0);
-  const yMaxRaw = Number.isFinite(ceiling as number) ? (ceiling as number) : Math.max(1, ...allValues, 1);
+  const yMaxRaw = Number.isFinite(ceiling as number)
+    ? (ceiling as number)
+    : Math.max(1, ...allValues, 1);
   const yMax = yMaxRaw === yMin ? yMin + 1 : yMaxRaw;
   const n = Math.max(primary.length, ...extra.map((s) => s.values.length), 1);
 
   const W = 640;
-  const H = 248;
+  const H = 240;
   const fmt = (v: number) => (format ? format(v) : `${Number(v.toFixed(2))}${unit ?? ""}`);
   const ticks = 4;
   const yTicks = Array.from({ length: ticks + 1 }, (_, i) => yMin + ((yMax - yMin) * i) / ticks);
@@ -639,12 +882,12 @@ export function LineChart({
   const padL = Math.max(54, Math.ceil(maxChars * 7.2) + 16);
   const padR = 24;
   const padT = 18;
-  const padB = 36;
+  const padB = 34;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const xAt = (i: number) => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
   const yAt = (v: number) => padT + (1 - (v - yMin) / (yMax - yMin)) * plotH;
-  const colors = THEME.dataviz.categorical;
+  const colors = theme.dataviz.categorical;
   const primaryName = labels?.[0] ?? "数值";
 
   const pathOf = (values: number[]) => {
@@ -662,11 +905,26 @@ export function LineChart({
     return d.trim();
   };
 
-  const xLabelIdx = n <= 8 ? primary.map((_, i) => i) : [0, Math.floor((n - 1) / 2), n - 1];
+  const primaryVals = primary.map((p) => p.value);
+  const primaryPath = pathOf(primaryVals);
+  const baseY = yAt(Math.max(yMin, Math.min(yMax, 0)));
+  const areaPath =
+    primary.length >= 2 && primaryPath
+      ? `${primaryPath} L${xAt(primary.length - 1).toFixed(1)},${baseY.toFixed(1)} L${xAt(0).toFixed(1)},${baseY.toFixed(1)} Z`
+      : "";
+
+  const xLabelIdx =
+    n <= 8 ? primary.map((_, i) => i) : [0, Math.floor((n - 1) / 2), n - 1];
 
   return (
     <div className="gk-chart">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={primaryName}>
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={colors[0]} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={colors[0]} stopOpacity="0.01" />
+          </linearGradient>
+        </defs>
         {yTicks.map((tv, i) => {
           const y = yAt(tv);
           return (
@@ -679,7 +937,14 @@ export function LineChart({
           );
         })}
         {(annotations ?? []).map((ann, i) => {
-          const yVal = ann.at === "zero" ? 0 : typeof ann.value === "number" ? ann.value : typeof ann.at === "number" ? ann.at : null;
+          const yVal =
+            ann.at === "zero"
+              ? 0
+              : typeof ann.value === "number"
+                ? ann.value
+                : typeof ann.at === "number"
+                  ? ann.at
+                  : null;
           if (yVal == null || !Number.isFinite(yVal) || yVal < yMin || yVal > yMax) return null;
           const y = yAt(yVal);
           return (
@@ -693,8 +958,16 @@ export function LineChart({
             </g>
           );
         })}
+        {areaPath ? <path d={areaPath} fill={`url(#${gradId})`} /> : null}
         {primary.length > 0 ? (
-          <path d={pathOf(primary.map((p) => p.value))} fill="none" stroke={colors[0]} strokeWidth="2.2" />
+          <path
+            d={primaryPath}
+            fill="none"
+            stroke={colors[0]}
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
         ) : null}
         {extra.map((s, si) => (
           <path
@@ -703,10 +976,27 @@ export function LineChart({
             fill="none"
             stroke={colors[(si + 1) % colors.length]}
             strokeWidth="2.2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
           />
         ))}
+        {primary.length <= 16
+          ? primary.map((p, idx) =>
+              Number.isFinite(p.value) ? (
+                <circle
+                  key={`pt-${idx}`}
+                  cx={xAt(idx)}
+                  cy={yAt(p.value)}
+                  r="3"
+                  fill={theme.bg.base}
+                  stroke={colors[0]}
+                  strokeWidth="2"
+                />
+              ) : null,
+            )
+          : null}
         {xLabelIdx.map((i) => (
-          <text key={i} x={xAt(i)} y={H - 12} textAnchor="middle" className="gk-chart-tick">
+          <text key={i} x={xAt(i)} y={H - 10} textAnchor="middle" className="gk-chart-tick">
             {primary[i]?.label ?? String(i)}
           </text>
         ))}

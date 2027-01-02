@@ -11,6 +11,9 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  drawStudioCallout,
+  shadeStudioMetal,
   useEffect,
   useMemo,
   useRef,
@@ -21,6 +24,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -47,21 +51,7 @@ const VIEW_PRESETS: Record<ViewPreset, { yaw: number; pitch: number; zoom: numbe
 };
 
 function shadeRgb(base: [number, number, number], nx: number, ny: number, nz: number, specBoost = 0.36): string {
-  const lx = 0.42;
-  const ly = -0.58;
-  const lz = 0.69;
-  const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
-  const rim = Math.max(0, -nx * 0.4 + ny * 0.3 - nz * 0.35) * 0.22;
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 20) * specBoost;
-  const k = 0.35 + diff * 0.65 + rim;
-  const r = Math.min(255, Math.round(base[0] * k + 255 * spec));
-  const g = Math.min(255, Math.round(base[1] * k + 255 * spec));
-  const b = Math.min(255, Math.round(base[2] * k + 255 * spec));
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(base, nx, ny, nz, specBoost, false);
 }
 
 function faceNormal(p0: Vec3, p1: Vec3, p2: Vec3): Vec3 {
@@ -321,14 +311,15 @@ export default function App() {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, palette.bgTop);
-      bgGrad.addColorStop(1, palette.bgBottom);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      drawStudioBackdrop(ctx, W, H, isDark, {
+        cx: W * 0.5,
+        cy: H * 0.85,
+        rx: Math.min(W, H) * 0.36,
+        ry: Math.min(W, H) * 0.08,
+      });
 
-      const span = geom.centerDist + geom.ra1 + geom.ra2Mid + 36;
-      const baseScale = (Math.min(W - 40, H - 56) / span) * 1.18 * cam.zoom;
+      const span = geom.centerDist + geom.ra1 + geom.ra2Mid + 54;
+      const baseScale = (Math.min(W - 48, H - 68) / span) * 1.12 * cam.zoom;
       const camDist = span * 3.3;
 
       const cosY = Math.cos(cam.yaw);
@@ -404,7 +395,7 @@ export default function App() {
 
       // ---------- 1. 蜗轮（带真实凹圆弧喉部包角 + 沿齿宽按导程角 γ 倾斜 + 标准 ha=1.0m, hf=1.2m） ----------
       const step2 = (Math.PI * 2) / z2;
-      const nzSlices = sectionMidplane ? 3 : 6;
+      const nzSlices = sectionMidplane ? 5 : 10;
       const zSlices: number[] = [];
       for (let s = 0; s <= nzSlices; s += 1) {
         zSlices.push(-geom.wheelHalfB + (s / nzSlices) * (zMaxVisible - -geom.wheelHalfB));
@@ -566,9 +557,9 @@ export default function App() {
       }
 
       // ---------- 2. 精钢阿基米德多头蜗杆（轴心 (0, -a, 0)，标准 ha=1.0m, hf=1.2m，与蜗轮中平面 1:1 啮合） ----------
-      // 蜗杆核心细分为 12 段圆柱（局部深度排序，绝不压盖深入牙槽的青铜蜗轮齿）
-      const coreSegsX = 12;
-      const coreSegsU = 16;
+      // 蜗杆核心细分为 16 段圆柱（局部深度排序，绝不压盖深入牙槽的青铜蜗轮齿）
+      const coreSegsX = 16;
+      const coreSegsU = 32;
       const dxCore = (geom.wormHalfL * 2) / coreSegsX;
       for (let ix = 0; ix < coreSegsX; ix += 1) {
         const xA = -geom.wormHalfL + ix * dxCore;
@@ -621,31 +612,50 @@ export default function App() {
         }
       }
 
-      // 蜗杆两端伸出实心光轴（含左右端盖）
-      const shaftExt = 24;
+      // 蜗杆两端伸出实心光轴（含左右端盖与高细分圆柱 + 轴肩止推环）
+      const shaftExt = 26;
       const rWormShaft = geom.rf1 * 0.58;
+      const rCollar = geom.rf1 * 0.88;
       for (const side of [-1, 1]) {
         const x0 = side * geom.wormHalfL;
+        const xCol = side * (geom.wormHalfL + 5.5);
         const x1 = side * (geom.wormHalfL + shaftExt);
         const capC = toView(x1, wormY, 0);
-        for (let iu = 0; iu < 12; iu += 1) {
-          const u0 = theta1 + (iu / 12) * Math.PI * 2;
-          const u1 = theta1 + ((iu + 1) / 12) * Math.PI * 2;
-          const q0 = toView(x0, wormY + rWormShaft * Math.sin(u0), rWormShaft * Math.cos(u0));
+        const shaftSegs = 28;
+        for (let iu = 0; iu < shaftSegs; iu += 1) {
+          const u0 = theta1 + (iu / shaftSegs) * Math.PI * 2;
+          const u1 = theta1 + ((iu + 1) / shaftSegs) * Math.PI * 2;
+          const cA0 = toView(x0, wormY + rCollar * Math.sin(u0), rCollar * Math.cos(u0));
+          const cA1 = toView(xCol, wormY + rCollar * Math.sin(u0), rCollar * Math.cos(u0));
+          const cA2 = toView(xCol, wormY + rCollar * Math.sin(u1), rCollar * Math.cos(u1));
+          const cA3 = toView(x0, wormY + rCollar * Math.sin(u1), rCollar * Math.cos(u1));
+          pushDoubleSidedQuad([cA0, cA1, cA2, cA3], wormCoreRgb, 0.42);
+          const q0 = toView(xCol, wormY + rWormShaft * Math.sin(u0), rWormShaft * Math.cos(u0));
           const q1 = toView(x1, wormY + rWormShaft * Math.sin(u0), rWormShaft * Math.cos(u0));
           const q2 = toView(x1, wormY + rWormShaft * Math.sin(u1), rWormShaft * Math.cos(u1));
-          const q3 = toView(x0, wormY + rWormShaft * Math.sin(u1), rWormShaft * Math.cos(u1));
-          pushDoubleSidedQuad([q0, q1, q2, q3], shaftRgb, 0.36);
-          pushDoubleSidedQuad([capC, q1, q2, capC], shaftRgb, 0.28);
+          const q3 = toView(xCol, wormY + rWormShaft * Math.sin(u1), rWormShaft * Math.cos(u1));
+          pushDoubleSidedQuad([cA1, q0, q3, cA2], wormCoreRgb, 0.34);
+          pushDoubleSidedQuad([q0, q1, q2, q3], shaftRgb, 0.42);
+          pushDoubleSidedQuad([capC, q1, q2, capC], shaftRgb, 0.32);
         }
       }
 
-      // 蜗杆立体梯形螺旋牙（相位对 2π 取模，无限运转永不消失！牙峰在 u = PI/2 时严格对齐蜗轮齿槽）
-      const stepsPerTurn = 28;
+      // 蜗杆立体梯形螺旋牙（相位对 2π 取模 + 车削退刀收尾锥度，两端自然过渡到基圆，无锯齿断茬！）
+      const stepsPerTurn = 44;
       const du = (Math.PI * 2) / stepsPerTurn;
       const turnsEachSide = Math.ceil(geom.wormHalfL / geom.pz) + 2;
       const twoPi = Math.PI * 2;
       const theta1Phase = ((theta1 % twoPi) + twoPi) % twoPi;
+      const xLimit = geom.wormHalfL - 1.5;
+      const taperZone = Math.min(geom.px * 0.85, 12);
+      const threadTipRAt = (x: number): number => {
+        const distFromEnd = xLimit - Math.abs(x);
+        if (distFromEnd <= 0) return geom.rf1;
+        if (distFromEnd >= taperZone) return geom.ra1;
+        const t = distFromEnd / taperZone;
+        const smooth = t * t * (3 - 2 * t);
+        return geom.rf1 + (geom.ra1 - geom.rf1) * smooth;
+      };
 
       for (let h = 0; h < z1; h += 1) {
         const startShiftX = h * geom.px;
@@ -657,13 +667,10 @@ export default function App() {
           const uA = uStart + st * du;
           const uB = uA + du;
 
-          // 严格周期相位方程：theta1 每转 2π 螺旋牙精确推进一个导程 pz，永不移出蜗杆本体！
           const xCA = handSign * (geom.pz / twoPi) * (uA - Math.PI / 2 - theta1Phase) + startShiftX;
           const xCB = handSign * (geom.pz / twoPi) * (uB - Math.PI / 2 - theta1Phase) + startShiftX;
-          const xMid = (xCA + xCB) * 0.5;
-          if (xMid < -geom.wormHalfL + 2 || xMid > geom.wormHalfL - 2) continue;
+          if (Math.max(xCA, xCB) < -xLimit || Math.min(xCA, xCB) > xLimit) continue;
 
-          // 剖视模式下仅绘 z <= 0 半侧，把中间平面梯形牙清晰剖开
           const zMidTip = geom.ra1 * Math.cos((uA + uB) * 0.5);
           if (sectionMidplane && zMidTip > 0.5) continue;
 
@@ -672,51 +679,47 @@ export default function App() {
           const sinB = Math.sin(uB);
           const cosB = Math.cos(uB);
 
-          const pRL_A = toView(xCA - halfRootX, wormY + geom.rf1 * sinA, geom.rf1 * cosA);
-          const pTL_A = toView(xCA - halfTipX, wormY + geom.ra1 * sinA, geom.ra1 * cosA);
-          const pTR_A = toView(xCA + halfTipX, wormY + geom.ra1 * sinA, geom.ra1 * cosA);
-          const pRR_A = toView(xCA + halfRootX, wormY + geom.rf1 * sinA, geom.rf1 * cosA);
+          const xClA = Math.max(-xLimit, Math.min(xLimit, xCA));
+          const xClB = Math.max(-xLimit, Math.min(xLimit, xCB));
+          const raA = threadTipRAt(xClA);
+          const raB = threadTipRAt(xClB);
+          if (raA <= geom.rf1 + 0.08 && raB <= geom.rf1 + 0.08) continue;
 
-          const pRL_B = toView(xCB - halfRootX, wormY + geom.rf1 * sinB, geom.rf1 * cosB);
-          const pTL_B = toView(xCB - halfTipX, wormY + geom.ra1 * sinB, geom.ra1 * cosB);
-          const pTR_B = toView(xCB + halfTipX, wormY + geom.ra1 * sinB, geom.ra1 * cosB);
-          const pRR_B = toView(xCB + halfRootX, wormY + geom.rf1 * sinB, geom.rf1 * cosB);
+          const pRL_A = toView(Math.max(-xLimit, xClA - halfRootX), wormY + geom.rf1 * sinA, geom.rf1 * cosA);
+          const pTL_A = toView(Math.max(-xLimit, xClA - halfTipX), wormY + raA * sinA, raA * cosA);
+          const pTR_A = toView(Math.min(xLimit, xClA + halfTipX), wormY + raA * sinA, raA * cosA);
+          const pRR_A = toView(Math.min(xLimit, xClA + halfRootX), wormY + geom.rf1 * sinA, geom.rf1 * cosA);
 
-          // 亮银牙顶面 + 左右 20° 梯形工作齿侧
-          pushDoubleSidedQuad([pTL_A, pTL_B, pTR_B, pTR_A], wormCrestRgb, 0.52, palette.stroke);
-          pushDoubleSidedQuad([pRL_A, pRL_B, pTL_B, pTL_A], wormFlankRgb, 0.38);
-          pushDoubleSidedQuad([pTR_A, pTR_B, pRR_B, pRR_A], wormFlankRgb, 0.38);
+          const pRL_B = toView(Math.max(-xLimit, xClB - halfRootX), wormY + geom.rf1 * sinB, geom.rf1 * cosB);
+          const pTL_B = toView(Math.max(-xLimit, xClB - halfTipX), wormY + raB * sinB, raB * cosB);
+          const pTR_B = toView(Math.min(xLimit, xClB + halfTipX), wormY + raB * sinB, raB * cosB);
+          const pRR_B = toView(Math.min(xLimit, xClB + halfRootX), wormY + geom.rf1 * sinB, geom.rf1 * cosB);
+
+          pushDoubleSidedQuad([pTL_A, pTL_B, pTR_B, pTR_A], wormCrestRgb, 0.56);
+          pushDoubleSidedQuad([pRL_A, pRL_B, pTL_B, pTL_A], wormFlankRgb, 0.42);
+          pushDoubleSidedQuad([pTR_A, pTR_B, pRR_B, pRR_A], wormFlankRgb, 0.42);
         }
       }
 
-      // 画家算法由远到近绘制所有 3D 微面片
-      faces.sort((a, b) => a.depth - b.depth);
-      for (let i = 0; i < faces.length; i += 1) {
-        const f = faces[i];
-        ctx.beginPath();
-        for (let j = 0; j < f.pts.length; j += 1) {
-          const pr = project(f.pts[j]);
-          if (j === 0) ctx.moveTo(pr.sx, pr.sy);
-          else ctx.lineTo(pr.sx, pr.sy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.65;
-          ctx.stroke();
-        }
-      }
+      // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+      const zPolys: ZPoly[] = faces.map((f) => ({
+        pts: f.pts.map((pt) => {
+          const pr = project(pt);
+          return { x: pr.sx, y: pr.sy, z: pt.z };
+        }),
+        fill: f.fill,
+        stroke: f.stroke,
+        lineWidth: f.lineWidth,
+      }));
+      renderPolysZBuffer(ctx, W, H, dpr, zPolys, { largerZCloser: true, camDist });
 
-      // ---------- 3. 啮合节点与推进方向 3D 标注（一键纯净视角隐藏） ----------
+      // ---------- 3. 啮合节点与推进方向 3D 标注（高对比圆角胶囊，不遮挡蜗轮中心） ----------
       if (!pureMode && showLabels) {
         const pMesh = project(toView(0, -geom.r2, 0));
-        const pWormLbl = project(toView(-geom.wormHalfL * 0.72, wormY - geom.ra1 - 12, 0));
-        const pWheelLbl = project(toView(0, geom.r2 * 0.45, geom.wheelHalfB + 8));
+        const pWormTop = project(toView(0, wormY - geom.ra1, 0));
+        const pWheelAnchor = project(toView(geom.r2 * 0.48, geom.r2 * 0.42, geom.wheelHalfB));
 
         ctx.save();
-        // 在节点处画一条清晰的水平推进指示箭头，直观表达螺旋推进方向
         const pushDir = reverseTest ? (geom.selfLocked ? 0 : handSign) : -handSign;
         if (pushDir !== 0) {
           const a0 = project(toView(-pushDir * 14, -geom.r2, geom.wheelHalfB + 6));
@@ -732,32 +735,52 @@ export default function App() {
           ctx.arc(a1.sx, a1.sy, 3.6, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
 
-        ctx.font = "700 12px system-ui, -apple-system, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = palette.accent;
-        ctx.fillText(
-          `标准中心距 a = ${geom.centerDist.toFixed(1)} mm · 顶隙 0.2m = ${(0.2 * geom.m).toFixed(1)} mm`,
-          pWormLbl.sx + 70,
-          Math.max(20, pWormLbl.sy),
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          14,
+          24,
+          `中心距 a = ${geom.centerDist.toFixed(1)} mm · 顶隙 0.2m = ${(0.2 * geom.m).toFixed(1)} mm`,
+          palette.accent,
+          isDark,
+          { x: pWormTop.sx, y: pWormTop.sy },
+          "left",
         );
 
-        ctx.fillStyle = reverseTest && geom.selfLocked ? palette.warn : palette.label;
-        ctx.fillText(
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          W - 14,
+          H - 44,
           reverseTest
             ? geom.selfLocked
               ? "反驱自锁卡死（γ ≤ φ_v）"
               : "反驱解锁可逆（γ > φ_v）"
             : `喉部蜗轮 z₂ = ${z2} · 传动比 i = ${geom.ratio.toFixed(1)}`,
-          pWheelLbl.sx,
-          Math.min(H - 28, pWheelLbl.sy),
+          reverseTest && geom.selfLocked ? palette.warn : palette.accent,
+          isDark,
+          { x: pWheelAnchor.sx, y: pWheelAnchor.sy },
+          "right",
         );
 
         if (viewPreset === "mesh") {
-          ctx.fillStyle = palette.ok;
-          ctx.fillText("啮合区：蜗杆牙深入喉部齿槽，齿侧相切推进", pMesh.sx, Math.max(22, pMesh.sy - 54));
+          drawStudioCallout(
+            ctx,
+            W,
+            H,
+            W * 0.5,
+            24,
+            "啮合区：蜗杆牙深入喉部齿槽，齿侧相切推进",
+            palette.ok,
+            isDark,
+            { x: pMesh.sx, y: pMesh.sy },
+            "center",
+          );
         }
-        ctx.restore();
       }
 
       ctx.font = "500 11px system-ui, -apple-system, sans-serif";
@@ -879,10 +902,10 @@ export default function App() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-          <Toggle label="一键纯净动态视角" value={pureMode} onChange={setPureMode} />
-          <Toggle label="中间平面剖视（直看齿槽咬合）" value={sectionMidplane} onChange={setSectionMidplane} />
-          <Toggle label="显示 3D 标注与推进方向" value={showLabels} onChange={setShowLabels} disabled={pureMode} />
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <Toggle label="纯净视角" value={pureMode} onChange={setPureMode} />
+          <Toggle label="中面剖视" value={sectionMidplane} onChange={setSectionMidplane} />
+          <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} disabled={pureMode} />
         </div>
       </Section>
 
@@ -890,7 +913,7 @@ export default function App() {
         <Grid columns={2} plain>
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>蜗杆头数 z₁（决定导程角 γ 与自锁性）</span>
+              <span>蜗杆头数 z₁</span>
               <span style={valueMonoStyle}>{z1} 头</span>
             </div>
             <input

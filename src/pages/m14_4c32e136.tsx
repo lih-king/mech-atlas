@@ -12,6 +12,9 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  useCanvasResize,
+  useCanvasWheel,
   useEffect,
   useGrokTheme,
   useMemo,
@@ -21,6 +24,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface Point2D {
   x: number;
@@ -618,6 +622,14 @@ export default function App() {
   const colorBar = theme.dataviz.categorical[1];
   const colorRam = theme.dataviz.categorical[2];
 
+  const canvasResizeRev = useCanvasResize(canvasRef);
+  useCanvasWheel(canvasRef, (ev) => {
+    ev.preventDefault();
+    const factor = ev.deltaY > 0 ? 0.92 : 1.08;
+    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.65, 2.0);
+    setCamTick((t) => (t + 1) % 100000);
+  });
+
   // ---------- 严格 6 层 Z 分层精密 3D 牛头刨床渲染（绝对零穿模） ----------
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -626,8 +638,8 @@ export default function App() {
     if (!ctx) return;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const cssW = 760;
-    const cssH = 440;
+    const cssW = Math.max(300, Math.round(canvas.clientWidth || 760));
+    const cssH = Math.max(260, Math.round(canvas.clientHeight || 430));
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -637,16 +649,7 @@ export default function App() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const isDark = theme.kind === "dark";
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-    if (isDark) {
-      bgGrad.addColorStop(0, "#101622");
-      bgGrad.addColorStop(1, "#090D15");
-    } else {
-      bgGrad.addColorStop(0, "#F8FAFC");
-      bgGrad.addColorStop(1, "#E8EEF5");
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, cssW, cssH);
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
 
     const ramY = barLen + 6;
     const halfStroke = Math.max(60, analysis.ramStrokeH * 0.5);
@@ -697,24 +700,16 @@ export default function App() {
 
     const edgeStroke = isDark ? "rgba(15,23,42,0.48)" : "rgba(15,23,42,0.22)";
 
+    const sceneZPolys: ZPoly[] = [];
     const drawSolidFaces = (faces: Face3D[]) => {
-      const items = faces
-        .map((face) => {
-          const projPts = face.pts.map(project);
-          let depthSum = 0;
-          for (const p of projPts) depthSum += p.depth;
-          const avgDepth = depthSum / projPts.length;
-          const a = projPts[0];
-          const b = projPts[1];
-          const c = projPts[2];
-          const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-          return { face, projPts, avgDepth, visible: cross <= 0.4 };
-        })
-        .filter((it) => it.visible)
-        .sort((a, b) => a.avgDepth - b.avgDepth);
+      for (const face of faces) {
+        const projPts = face.pts.map(project);
+        const a = projPts[0];
+        const b = projPts[1];
+        const c = projPts[2];
+        const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (cross > 0.4) continue;
 
-      for (const item of items) {
-        const { face, projPts } = item;
         const nDotL = Math.max(
           0,
           face.normal.x * lightDir.x + face.normal.y * lightDir.y + face.normal.z * lightDir.z,
@@ -728,16 +723,13 @@ export default function App() {
         const cg = clamp(Math.round(face.baseColor[1] * shade + spec), 0, 255);
         const cb = clamp(Math.round(face.baseColor[2] * shade + spec), 0, 255);
 
-        ctx.beginPath();
-        projPts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-        ctx.closePath();
-        ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${face.alpha ?? 1})`;
-        ctx.fill();
-        if (face.strokeColor) {
-          ctx.strokeStyle = face.strokeColor;
-          ctx.lineWidth = 0.72;
-          ctx.stroke();
-        }
+        sceneZPolys.push({
+          pts: projPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: `rgb(${cr}, ${cg}, ${cb})`,
+          alpha: face.alpha ?? 1,
+          stroke: face.strokeColor,
+          lineWidth: 0.72,
+        });
       }
     };
 
@@ -997,6 +989,9 @@ export default function App() {
       drawCylinderSolid(rx, ramY, 2.5, 49.4, 50.6, 6, rgbBronze, 0.2, 0.85);
     }
 
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化全场景实体（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, sceneZPolys, { largerZCloser: true, camDist });
+
     // ==================== LAYER 6: 可开关 3D 工程标注层（纯净模式自动隐藏） ====================
     if (!pureMode && showAnnotations && analysis.valid) {
       const zAnn = 51;
@@ -1098,6 +1093,7 @@ export default function App() {
     barLen,
     phiDeg,
     camTick,
+    canvasResizeRev,
     currentPose,
     analysis,
     pureMode,
@@ -1205,8 +1201,7 @@ export default function App() {
             onDoubleClick={() => handleSelectCameraView("iso")}
             style={{
               width: "100%",
-              height: "auto",
-              aspectRatio: "760 / 440",
+              height: 430,
               display: "block",
               cursor: "grab",
               touchAction: "none",
@@ -1287,8 +1282,9 @@ export default function App() {
           />
           <Toggle label="一键纯净演示模式" value={pureMode} onChange={setPureMode} />
         </div>
+      </Section>
 
-        {/* 参数滑块 */}
+      <Section heading="曲柄、中心距与导杆参数调节">
         <Grid columns={2} plain>
           {renderSlider("主动曲柄半径 r", r, 22, 80, "mm", setR, colorCrank)}
           {renderSlider("机架中心距 d（O1–O2）", d, 68, 130, "mm", setD, theme.text.secondary)}

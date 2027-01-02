@@ -11,6 +11,9 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  drawStudioCallout,
+  shadeStudioMetal,
   useEffect,
   useMemo,
   useRef,
@@ -21,6 +24,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -46,21 +50,7 @@ const VIEW_PRESETS: Record<ViewPreset, { yaw: number; pitch: number; zoom: numbe
 };
 
 function shadeRgb(base: [number, number, number], nx: number, ny: number, nz: number, specBoost = 0.36): string {
-  const lx = 0.44;
-  const ly = -0.56;
-  const lz = 0.70;
-  const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
-  const rim = Math.max(0, -nx * 0.4 + ny * 0.3 - nz * 0.35) * 0.22;
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 20) * specBoost;
-  const k = 0.35 + diff * 0.65 + rim;
-  const r = Math.min(255, Math.round(base[0] * k + 255 * spec));
-  const g = Math.min(255, Math.round(base[1] * k + 255 * spec));
-  const b = Math.min(255, Math.round(base[2] * k + 255 * spec));
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(base, nx, ny, nz, specBoost, false);
 }
 
 function faceNormal(p0: Vec3, p1: Vec3, p2: Vec3): Vec3 {
@@ -280,11 +270,7 @@ export default function App() {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, palette.bgTop);
-      bgGrad.addColorStop(1, palette.bgBottom);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      drawStudioBackdrop(ctx, W, H, isDark);
 
       const span = geom.centerDist + geom.r1 + geom.r2 + 44;
       const baseScale = (Math.min(W - 44, H - 56) / span) * 1.18 * cam.zoom;
@@ -533,17 +519,17 @@ export default function App() {
           const b2 = toView(x2 + rB * Math.cos(wa1), rB * Math.sin(wa1), zL0);
           const b3 = toView(x2 + rShaft * Math.cos(wa1), rShaft * Math.sin(wa1), zL0);
 
-          pushDoubleSidedQuad([f0, f1, f2, f3], lockConcaveRgb, 0.3, palette.stroke);
+          pushDoubleSidedQuad([f0, f1, f2, f3], lockConcaveRgb, 0.3);
           pushDoubleSidedQuad([b0, b3, b2, b1], lockConcaveRgb, 0.24);
-          pushDoubleSidedQuad([f1, b1, b2, f2], lockConcaveRgb, 0.42);
+          pushDoubleSidedQuad([f1, b1, b2, f2], lockConcaveRgb, 0.44);
         }
       }
 
-      // 两根中心传动轴
+      // 两根高细分中心传动轴
       const pushShaft = (cx: number, rot: number) => {
         const zS0 = -15;
         const zS1 = 18;
-        const segs = 12;
+        const segs = 28;
         const fRing: Vec3[] = [];
         const bRing: Vec3[] = [];
         for (let i = 0; i < segs; i += 1) {
@@ -563,46 +549,60 @@ export default function App() {
       pushShaft(x1, t1);
       pushShaft(x2, theta2);
 
-      // 画家算法由远到近绘制
-      faces.sort((a, b) => a.depth - b.depth);
-      for (let i = 0; i < faces.length; i += 1) {
-        const f = faces[i];
-        ctx.beginPath();
-        for (let j = 0; j < f.pts.length; j += 1) {
-          const pr = project(f.pts[j]);
-          if (j === 0) ctx.moveTo(pr.sx, pr.sy);
-          else ctx.lineTo(pr.sx, pr.sy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 0.65;
-          ctx.stroke();
-        }
-      }
+      // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+      const zPolys: ZPoly[] = faces.map((f) => ({
+        pts: f.pts.map((pt) => {
+          const pr = project(pt);
+          return { x: pr.sx, y: pr.sy, z: pt.z };
+        }),
+        fill: f.fill,
+        stroke: f.stroke,
+        lineWidth: f.lineWidth,
+      }));
+      renderPolysZBuffer(ctx, W, H, dpr, zPolys, { largerZCloser: true, camDist });
 
       // ---------- 3D 状态标注（一键纯净模式隐藏） ----------
       if (!pureMode && showLabels) {
-        const p1 = project(toView(x1, -geom.r1 - 16, 12));
-        const p2 = project(toView(x2, -geom.r2 - 16, 12));
-        const pMid = project(toView(meshX, Math.max(geom.r1, geom.r2) + 18, 12));
+        const p1 = project(toView(x1, -geom.r1 * 0.72, 12));
+        const p2 = project(toView(x2, -geom.r2 * 0.72, 12));
+        const pMid = project(toView(meshX, 0, 12));
 
-        ctx.save();
-        ctx.font = "700 12px system-ui, -apple-system, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillStyle = palette.activeColor;
-        ctx.fillText(`主动不完全齿轮（有效齿 ${z1Active}）`, p1.sx, Math.max(20, p1.sy));
-        ctx.fillStyle = palette.label;
-        ctx.fillText(`从动分度轮（${stations} 工位 / ${geom.z2} 齿）`, p2.sx, Math.max(20, p2.sy));
-        ctx.fillStyle = isIndexing ? palette.activeColor : palette.dwellColor;
-        ctx.fillText(
-          isIndexing ? "● 当前：有效齿啮合分度转动" : "■ 当前：凸凹锁止弧贴合停歇",
-          pMid.sx,
-          Math.min(H - 28, pMid.sy),
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          14,
+          24,
+          `主动不完全齿轮（有效齿 ${z1Active}）`,
+          palette.activeColor,
+          isDark,
+          { x: p1.sx, y: p1.sy },
+          "left",
         );
-        ctx.restore();
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          W - 14,
+          24,
+          `从动分度轮（${stations} 工位 / ${geom.z2} 齿）`,
+          palette.dwellColor,
+          isDark,
+          { x: p2.sx, y: p2.sy },
+          "right",
+        );
+        drawStudioCallout(
+          ctx,
+          W,
+          H,
+          W * 0.5,
+          H - 44,
+          isIndexing ? "● 当前：有效齿啮合分度转动" : "■ 当前：凸凹锁止弧贴合停歇",
+          isIndexing ? palette.activeColor : palette.dwellColor,
+          isDark,
+          { x: pMid.sx, y: pMid.sy },
+          "center",
+        );
       }
 
       ctx.font = "500 11px system-ui, -apple-system, sans-serif";

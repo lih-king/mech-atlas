@@ -11,6 +11,7 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
   useEffect,
   useMemo,
   useRef,
@@ -22,6 +23,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -36,7 +38,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -416,8 +418,7 @@ export default function TimingBeltLab() {
 
   useCanvasWheel(canvasRef, (e) => {
     e.preventDefault();
-    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode, 0.62, 2.8);
   });
   const camRef = useRef({
     yaw: -22,
@@ -504,9 +505,9 @@ export default function TimingBeltLab() {
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssW, cssH);
 
     const isDark = theme.kind === "dark";
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
     const blue = theme.dataviz.categorical[0];
     const yellow = theme.dataviz.categorical[1];
     const cyan = theme.dataviz.categorical[2];
@@ -537,7 +538,7 @@ export default function TimingBeltLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(180, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -580,10 +581,10 @@ export default function TimingBeltLab() {
       const pd = project(d);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: computeShade(a, b, c, base),
@@ -624,14 +625,14 @@ export default function TimingBeltLab() {
       for (const p of pFront) dFront += p.depth;
       for (const p of pBack) dBack += p.depth;
       faces.push({
-        pts: pFront.map((p) => ({ x: p.x, y: p.y })),
+        pts: pFront.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dFront / pFront.length,
         fill: computeShade(front[0], front[1], front[2], faceBase),
         stroke: edgeStroke,
         lineWidth: 0.9,
       });
       faces.push({
-        pts: pBack.map((p) => ({ x: p.x, y: p.y })),
+        pts: pBack.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dBack / pBack.length,
         fill: computeShade(back[0], back[2], back[1], faceBase),
         stroke: edgeStroke,
@@ -819,23 +820,8 @@ export default function TimingBeltLab() {
     pushCylinderZ(loop.O2x, 0, Math.min(16, loop.R2 * 0.4), 11, 15, 20, steelBase, steelBase, edgeColor);
     pushCylinderZ(loop.O2x, 0, 8.2, -14, 19, 16, steelBase, steelBase, edgeColor);
 
-    // 深度排序绘制所有 3D 实体面
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      ctx.fillStyle = f.fill;
-      ctx.fill();
-      if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.lineWidth ?? 0.7;
-        ctx.stroke();
-      }
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // ===== 3D 关键参数与紧/松边张力标注层 =====
     if (showLabels && !pureMode) {
@@ -958,39 +944,6 @@ export default function TimingBeltLab() {
       width="wide"
       lang="zh-Hans"
     >
-      {!pureMode && (
-        <Section heading="同步带传动核心参数监测">
-          <Text>
-            同步带依靠带齿与带轮齿槽的啮合传递运动和动力，兼有带传动中心距灵活与齿轮传动无滑动、恒定传动比 i = z₂ / z₁ 的优点。
-          </Text>
-          <Metrics
-            metrics={[
-              {
-                label: "准确传动比 i = z₂/z₁",
-                value: metrics.ratio.toFixed(2),
-                detail: `从动轮 n₂ = ${metrics.rpm2.toFixed(1)} rpm`,
-              },
-              {
-                label: "同步带线速度 v",
-                value: `${metrics.beltSpeedMs.toFixed(2)} m/s`,
-                detail: `传递功率 ${metrics.powerKw.toFixed(2)} kW`,
-              },
-              {
-                label: "小轮包角 α₁ / 啮合齿数",
-                value: `${metrics.alpha1Deg.toFixed(1)}°`,
-                detail: `同时啮合 ${metrics.engagedTeeth1} 齿（推荐 ≥ 6 齿）`,
-                tone: lowEngageWarning ? "warning" : "success",
-              },
-              {
-                label: "紧边 F₁ / 松边 F₂ 张力",
-                value: `${metrics.F1.toFixed(0)} / ${metrics.F2.toFixed(0)} N`,
-                detail: `有效圆周力 Fe = ${metrics.Fe.toFixed(0)} N`,
-              },
-            ]}
-          />
-        </Section>
-      )}
-
       <Section
         heading={pureMode ? "纯净 3D 动态演示模式" : "3D 齿形同步带立体啮合仿真"}
         actions={
@@ -1020,7 +973,7 @@ export default function TimingBeltLab() {
               alignItems: "center",
               flexWrap: "wrap",
               gap: 12,
-              marginBottom: 12,
+              marginBottom: 8,
             }}
           >
             <Segmented<string>
@@ -1046,7 +999,7 @@ export default function TimingBeltLab() {
             border: `1px solid ${theme.border.default}`,
             borderRadius: theme.radius.xl,
             background: theme.bg.base,
-            padding: 12,
+            overflow: "hidden",
           }}
         >
           <canvas
@@ -1087,127 +1040,145 @@ export default function TimingBeltLab() {
             }}
           />
         </div>
-
-        {!pureMode && (
-          <>
-            <div
-              style={{
-                marginTop: 16,
-                border: `1px solid ${theme.border.default}`,
-                borderRadius: theme.radius.xl,
-                background: theme.bg.base,
-                padding: 16,
-              }}
-            >
-              <Grid columns={3} plain>
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>从动轮齿数 z₂</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{z2} 齿</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={18}
-                    max={40}
-                    step={2}
-                    value={z2}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setZ2(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[2] }}
-                  />
-                </div>
-
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>两轮中心距 a</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{centerDist} mm</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={118}
-                    max={185}
-                    step={1}
-                    value={centerDist}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setCenterDist(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-                  />
-                </div>
-
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>松边张紧轮压入量</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{tensionerPress} mm</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={24}
-                    step={1}
-                    value={tensionerPress}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setTensionerPress(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[1] }}
-                  />
-                </div>
-
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>主动轮转速 n₁</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{rpm1} rpm</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={30}
-                    max={360}
-                    step={10}
-                    value={rpm1}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setRpm1(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
-                  />
-                </div>
-
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>主动轴负载转矩 T₁</span>
-                    <span style={{ fontFamily: theme.font.mono }}>{torqueNm} N·m</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2}
-                    max={30}
-                    step={1}
-                    value={torqueNm}
-                    onChange={(e: ChangeEvent<HTMLInputElement>) => setTorqueNm(Number(e.target.value))}
-                    style={{ width: "100%", accentColor: theme.dataviz.negative }}
-                  />
-                </div>
-
-                <div style={sliderRowStyle}>
-                  <div style={sliderHeaderStyle}>
-                    <span>节圆直径 d₁ / d₂</span>
-                    <span style={{ fontFamily: theme.font.mono, color: theme.text.secondary }}>
-                      {(loop.R1 * 2).toFixed(1)} / {(loop.R2 * 2).toFixed(1)} mm
-                    </span>
-                  </div>
-                  <span style={{ fontSize: theme.font.caption.fontSize, color: theme.text.tertiary }}>
-                    HTD 8M 节距 p = 8 mm，d = p·z / π
-                  </span>
-                </div>
-              </Grid>
-            </div>
-
-            <div style={{ marginTop: 14 }}>
-              {lowEngageWarning ? (
-                <Callout tone="warning" lead="小带轮同时啮合齿数偏少（< 6 齿）">
-                  当前小带轮啮合齿数为 {metrics.engagedTeeth1} 齿，重载下存在跳齿风险。请增大主动轮齿数 z₁，或把松边外侧张紧轮向上压入以增大小轮包角 α₁。
-                </Callout>
-              ) : (
-                <Callout tone="success" lead="张紧轮压在松边外侧的双重作用">
-                  将光滑张紧轮压在松边外侧不仅能补偿同步带伸长、维持初拉力，还能同步增大小带轮包角 α₁（当前 {metrics.alpha1Deg.toFixed(1)}°，啮合 {metrics.engagedTeeth1} 齿），防止重载跳齿。
-                </Callout>
-              )}
-            </div>
-          </>
-        )}
       </Section>
+
+      {!pureMode && (
+        <Section heading="齿数、中心距与张紧轮参数调节">
+          <Grid columns={2} plain>
+            <div style={sliderRowStyle}>
+              <div style={sliderHeaderStyle}>
+                <span>从动轮齿数 z₂</span>
+                <span style={{ fontFamily: theme.font.mono }}>{z2} 齿</span>
+              </div>
+              <input
+                type="range"
+                min={18}
+                max={40}
+                step={2}
+                value={z2}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setZ2(Number(e.target.value))}
+                style={{ width: "100%", accentColor: theme.dataviz.categorical[2] }}
+              />
+            </div>
+
+            <div style={sliderRowStyle}>
+              <div style={sliderHeaderStyle}>
+                <span>两轮中心距 a</span>
+                <span style={{ fontFamily: theme.font.mono }}>{centerDist} mm</span>
+              </div>
+              <input
+                type="range"
+                min={118}
+                max={185}
+                step={1}
+                value={centerDist}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setCenterDist(Number(e.target.value))}
+                style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
+              />
+            </div>
+
+            <div style={sliderRowStyle}>
+              <div style={sliderHeaderStyle}>
+                <span>松边张紧轮压入量</span>
+                <span style={{ fontFamily: theme.font.mono }}>{tensionerPress} mm</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={24}
+                step={1}
+                value={tensionerPress}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setTensionerPress(Number(e.target.value))}
+                style={{ width: "100%", accentColor: theme.dataviz.categorical[1] }}
+              />
+            </div>
+
+            <div style={sliderRowStyle}>
+              <div style={sliderHeaderStyle}>
+                <span>主动轮转速 n₁</span>
+                <span style={{ fontFamily: theme.font.mono }}>{rpm1} rpm</span>
+              </div>
+              <input
+                type="range"
+                min={30}
+                max={360}
+                step={10}
+                value={rpm1}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setRpm1(Number(e.target.value))}
+                style={{ width: "100%", accentColor: theme.dataviz.categorical[0] }}
+              />
+            </div>
+
+            <div style={sliderRowStyle}>
+              <div style={sliderHeaderStyle}>
+                <span>主动轴负载转矩 T₁</span>
+                <span style={{ fontFamily: theme.font.mono }}>{torqueNm} N·m</span>
+              </div>
+              <input
+                type="range"
+                min={2}
+                max={30}
+                step={1}
+                value={torqueNm}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => setTorqueNm(Number(e.target.value))}
+                style={{ width: "100%", accentColor: theme.dataviz.negative }}
+              />
+            </div>
+
+            <div style={sliderRowStyle}>
+              <div style={sliderHeaderStyle}>
+                <span>节圆直径 d₁ / d₂</span>
+                <span style={{ fontFamily: theme.font.mono, color: theme.text.secondary }}>
+                  {(loop.R1 * 2).toFixed(1)} / {(loop.R2 * 2).toFixed(1)} mm
+                </span>
+              </div>
+              <span style={{ fontSize: theme.font.caption.fontSize, color: theme.text.tertiary }}>
+                HTD 8M 节距 p = 8 mm，d = p·z / π
+              </span>
+            </div>
+          </Grid>
+
+          {lowEngageWarning ? (
+            <Callout tone="warning" lead="小带轮同时啮合齿数偏少（< 6 齿）">
+              当前小带轮啮合齿数为 {metrics.engagedTeeth1} 齿，重载下存在跳齿风险。请增大主动轮齿数 z₁，或把松边外侧张紧轮向上压入以增大小轮包角 α₁。
+            </Callout>
+          ) : (
+            <Callout tone="success" lead="张紧轮压在松边外侧的双重作用">
+              将光滑张紧轮压在松边外侧不仅能补偿同步带伸长、维持初拉力，还能同步增大小带轮包角 α₁（当前 {metrics.alpha1Deg.toFixed(1)}°，啮合 {metrics.engagedTeeth1} 齿），防止重载跳齿。
+            </Callout>
+          )}
+        </Section>
+      )}
+
+      {!pureMode && (
+        <Section heading="同步带传动核心参数监测">
+          <Metrics
+            metrics={[
+              {
+                label: "准确传动比 i = z₂/z₁",
+                value: metrics.ratio.toFixed(2),
+                detail: `从动轮 n₂ = ${metrics.rpm2.toFixed(1)} rpm`,
+              },
+              {
+                label: "同步带线速度 v",
+                value: `${metrics.beltSpeedMs.toFixed(2)} m/s`,
+                detail: `传递功率 ${metrics.powerKw.toFixed(2)} kW`,
+              },
+              {
+                label: "小轮包角 α₁ / 啮合齿数",
+                value: `${metrics.alpha1Deg.toFixed(1)}°`,
+                detail: `同时啮合 ${metrics.engagedTeeth1} 齿（推荐 ≥ 6 齿）`,
+                tone: lowEngageWarning ? "warning" : "success",
+              },
+              {
+                label: "紧边 F₁ / 松边 F₂ 张力",
+                value: `${metrics.F1.toFixed(0)} / ${metrics.F2.toFixed(0)} N`,
+                detail: `有效圆周力 Fe = ${metrics.Fe.toFixed(0)} N`,
+              },
+            ]}
+          />
+        </Section>
+      )}
 
       {!pureMode && (
         <Section heading="同步带核心公式与常见带传动对比">

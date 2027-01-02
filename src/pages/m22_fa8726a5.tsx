@@ -18,6 +18,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, smoothWheelZoom, type ZPoly } from "../render3d";
 
 // ============================================================================
 // 1. 单片摩擦离合器物理与动力学模型
@@ -330,37 +331,27 @@ function pushAxialAnnulus(
   }
 }
 
-// 渲染单层内的所有面
-function drawLayerFaces(
-  ctx: CanvasRenderingContext2D,
+// 将单层 Face3D 投影并收集进统一场景 Z-Buffer 列表
+function pushLayerFacesToZPolys(
+  out: ZPoly[],
   faces: Face3D[],
   project: (p: Vec3) => Projected,
   isDark: boolean
 ) {
-  const items = faces.map((f) => {
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    if (f.pts.length < 3) continue;
     const proj = f.pts.map(project);
-    let sumD = 0;
-    for (let i = 0; i < proj.length; i++) sumD += proj[i].depth;
-    return { f, proj, depth: sumD / proj.length };
-  });
-  items.sort((a, b) => a.depth - b.depth);
-
-  for (let i = 0; i < items.length; i++) {
-    const { f, proj } = items[i];
-    if (proj.length < 3) continue;
-    ctx.save();
-    if (f.alpha !== undefined && f.alpha < 1) ctx.globalAlpha = f.alpha;
-    ctx.beginPath();
-    ctx.moveTo(proj[0].x, proj[0].y);
-    for (let j = 1; j < proj.length; j++) ctx.lineTo(proj[j].x, proj[j].y);
-    ctx.closePath();
-    ctx.fillStyle = shadeRGB(f.color, f.pts, f.metalness ?? 0.4, f.isCutFace);
-    ctx.fill();
-    ctx.strokeStyle = f.stroke ?? (isDark ? "rgba(15,23,42,0.45)" : "rgba(15,23,42,0.24)");
-    ctx.lineWidth = 0.75;
-    ctx.lineJoin = "round";
-    ctx.stroke();
-    ctx.restore();
+    const fill = shadeRGB(f.color, f.pts, f.metalness ?? 0.4, f.isCutFace);
+    const stroke = f.stroke ?? (isDark ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.12)");
+    out.push({
+      pts: proj.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+      fill,
+      alpha: f.alpha ?? 1,
+      stroke,
+      lineWidth: 0.7,
+      zBias: f.isCutFace ? 0.0008 : 0,
+    });
   }
 }
 
@@ -445,10 +436,9 @@ export default function SinglePlateClutchPage() {
     const el = canvasRef.current;
     if (!el) return;
     const onWheel = (e: Event) => {
-      const we = e as unknown as { deltaY: number; preventDefault: () => void };
+      const we = e as unknown as { deltaY: number; deltaMode?: number; preventDefault: () => void };
       we.preventDefault();
-      const factor = we.deltaY > 0 ? 0.91 : 1.1;
-      targetCamRef.current.zoom = Math.max(0.65, Math.min(2.8, targetCamRef.current.zoom * factor));
+      targetCamRef.current.zoom = smoothWheelZoom(targetCamRef.current.zoom, we.deltaY, we.deltaMode, 0.62, 3.0);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -696,12 +686,13 @@ export default function SinglePlateClutchPage() {
             </div>
           )}
         </div>
+      </Section>
 
-        {/* 离合踏板行程与工况参数面板 */}
-        {!pureMode && (
+      {/* 离合踏板行程与工况参数面板 */}
+      {!pureMode && (
+        <Section heading="离合踏板与工况参数" caption="拖动踏板行程切换完全接合 / 半联动滑磨 / 彻底分离">
           <div
             style={{
-              marginTop: 14,
               padding: "14px 16px",
               borderRadius: 12,
               border: `1px solid ${theme.border.default}`,
@@ -819,8 +810,8 @@ export default function SinglePlateClutchPage() {
               </div>
             </div>
           </div>
-        )}
-      </Section>
+        </Section>
+      )}
 
       {/* 实时指标 + 联动曲线 + 工程公式 */}
       {!pureMode && (
@@ -1197,7 +1188,7 @@ function renderClutch3D(
       });
     }
     // 外围可半剖壳体筒壁段（严格位于 R ∈ [106, 113]，完全包覆在摩擦盘外侧零穿模）
-    pushAxialAnnulus(f, xDiscA, xDiscB, 106, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xDiscA, xDiscB, 106, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.52,
     });
@@ -1207,20 +1198,20 @@ function renderClutch3D(
   const buildLayer2 = (): Face3D[] => {
     const f: Face3D[] = [];
     // 中心从动轴段
-    pushAxialAnnulus(f, xPressA, xPressB, 0, 15, 14, rotOut, shaftOutCol, {
+    pushAxialAnnulus(f, xPressA, xPressB, 0, 15, 22, rotOut, shaftOutCol, {
       metalness: 0.62,
       stripeEvery: 5,
       stripeColor: [236, 246, 252],
     });
     // 厚重铸铁压盘环（可半剖以便侧视看清摩擦界面）
-    pushAxialAnnulus(f, xPressA, xPressB, 62, 103, 28, rotIn, pressCol, {
+    pushAxialAnnulus(f, xPressA, xPressB, 62, 103, 40, rotIn, pressCol, {
       cutaway,
       metalness: 0.52,
       stripeEvery: 7,
       stripeColor: [182, 194, 212],
     });
     // 壳体筒壁段
-    pushAxialAnnulus(f, xPressA, xPressB, 106, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xPressA, xPressB, 106, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.52,
     });
@@ -1328,7 +1319,7 @@ function renderClutch3D(
       });
     }
     // 壳体筒壁段
-    pushAxialAnnulus(f, xDiaphA, xDiaphB, 106, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xDiaphA, xDiaphB, 106, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.52,
     });
@@ -1338,11 +1329,11 @@ function renderClutch3D(
   const buildLayer4 = (): Face3D[] => {
     const f: Face3D[] = [];
     // 中心从动轴段
-    pushAxialAnnulus(f, xCoverA, xCoverB, 0, 15, 14, rotOut, shaftOutCol, {
+    pushAxialAnnulus(f, xCoverA, xCoverB, 0, 15, 22, rotOut, shaftOutCol, {
       metalness: 0.62,
     });
     // 离合器盖后端冲压法兰（中间留 R=48 大孔让分离轴承通过）
-    pushAxialAnnulus(f, xCoverA, xCoverB, 48, 113, 28, rotIn, coverCol, {
+    pushAxialAnnulus(f, xCoverA, xCoverB, 48, 113, 40, rotIn, coverCol, {
       cutaway,
       metalness: 0.55,
       stripeEvery: 7,
@@ -1354,11 +1345,11 @@ function renderClutch3D(
   const buildLayer5 = (): Face3D[] => {
     const f: Face3D[] = [];
     // 中心从动轴段
-    pushAxialAnnulus(f, xBearA, xBearB, 0, 15, 14, rotOut, shaftOutCol, {
+    pushAxialAnnulus(f, xBearA, xBearB, 0, 15, 22, rotOut, shaftOutCol, {
       metalness: 0.62,
     });
     // 分离轴承（不随飞轮高速公转，仅在导套上轴向滑动）
-    pushAxialAnnulus(f, xBearA, xBearB, 22, 42, 20, 0, bearingCol, {
+    pushAxialAnnulus(f, xBearA, xBearB, 22, 42, 32, 0, bearingCol, {
       metalness: 0.72,
       stripeEvery: 5,
       stripeColor: [148, 160, 178],
@@ -1443,7 +1434,7 @@ function renderClutch3D(
     return f;
   };
 
-  // 按相机 X 视角方向严格有序绘制 7 个轴向层 → 360° 全角度零穿模！
+  // 将 7 个轴向层全部合流进单个 24-bit 硬件像素级 Z-Buffer → 360° 任意放大零穿模！
   const builders = [
     buildLayer0,
     buildLayer1,
@@ -1453,10 +1444,13 @@ function renderClutch3D(
     buildLayer5,
     buildLayer6,
   ];
-  const ordered = camDirX >= 0 ? builders : [...builders].reverse();
-  for (let i = 0; i < ordered.length; i++) {
-    drawLayerFaces(ctx, ordered[i](), project, isDark);
+  const sceneZPolys: ZPoly[] = [];
+  for (let i = 0; i < builders.length; i++) {
+    pushLayerFacesToZPolys(sceneZPolys, builders[i](), project, isDark);
   }
+  void camDirX;
+  const dprGl = Math.min(2, window.devicePixelRatio || 1);
+  renderPolysZBuffer(ctx, w, h, dprGl, sceneZPolys, { largerZCloser: true, camDist: 1400 });
 
   // --------------------------------------------------------------------------
   // LAYER 7: 可开关 3D 工程标注（错落分布在上下空白区，不遮挡核心模型）

@@ -13,6 +13,9 @@ import {
   Table,
   Text,
   Toggle,
+  drawStudioBackdrop,
+  drawStudioCallout,
+  shadeStudioMetal,
   useEffect,
   useMemo,
   useRef,
@@ -23,6 +26,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface GearMetrics {
   z: number;
@@ -212,24 +216,7 @@ function buildInvoluteProfilePoints(gear: GearMetrics, alphaRad: number): Vec2[]
 }
 
 function shadeRgb(base: [number, number, number], nx: number, ny: number, nz: number, specBoost = 0.32): string {
-  // 主光源来自右前上方，辅以冷色背光，强化金属齿轮倒角与齿面立体层次
-  const lx = 0.45;
-  const ly = -0.58;
-  const lz = 0.68;
-  const diff = Math.max(0, nx * lx + ny * ly + nz * lz);
-  const backRim = Math.max(0, -nx * 0.5 + ny * 0.35 - nz * 0.4) * 0.22;
-  // 半程向量近似高光（视线沿 +Z）
-  const hx = lx;
-  const hy = ly;
-  const hz = lz + 1;
-  const hLen = Math.hypot(hx, hy, hz) || 1;
-  const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 18) * specBoost;
-
-  const intensity = 0.34 + diff * 0.66 + backRim;
-  const r = Math.min(255, Math.round(base[0] * intensity + 255 * spec));
-  const g = Math.min(255, Math.round(base[1] * intensity + 255 * spec));
-  const b = Math.min(255, Math.round(base[2] * intensity + 255 * spec));
-  return `rgb(${r},${g},${b})`;
+  return shadeStudioMetal(base, nx, ny, nz, specBoost, false);
 }
 
 export default function App() {
@@ -453,11 +440,7 @@ export default function App() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       // 渐变工作台背景
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-      bgGrad.addColorStop(0, palette.bgTop);
-      bgGrad.addColorStop(1, palette.bgBottom);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, W, H);
+      drawStudioBackdrop(ctx, W, H, isDark);
 
       // 3D 透视相机参数（世界坐标以两轮外接矩形中心为原点，单位 mm）
       const minXmm = -sys.g1.r - sys.g1.ra;
@@ -465,8 +448,8 @@ export default function App() {
       const centerShiftX = (minXmm + maxXmm) / 2;
       const spanX = maxXmm - minXmm;
       const spanY = Math.max(sys.g1.ra, sys.g2.ra) * 2;
-      const baseScale = Math.min((W - 44) / spanX, (H - 54) / spanY) * camRef.current.zoom;
-      const camDist = Math.max(spanX, spanY) * 2.85;
+      const baseScale = Math.min((W - 64) / spanX, (H - 86) / spanY) * camRef.current.zoom;
+      const camDist = Math.max(spanX, spanY) * 2.95;
 
       const cosY = Math.cos(camRef.current.yaw);
       const sinY = Math.sin(camRef.current.yaw);
@@ -585,30 +568,34 @@ export default function App() {
         if (drawCaps) {
           const nf = rotNormal(0, 0, 1);
           const nb = rotNormal(0, 0, -1);
-          const fDepth = frontRing.reduce((acc, p) => acc + p.z, 0) / segs;
-          const bDepth = backRing.reduce((acc, p) => acc + p.z, 0) / segs;
-          if (nf.z > -0.35) {
-            faces.push({
-              pts: frontRing,
-              depth: fDepth,
-              fill: shadeRgb(baseRgb, nf.x, nf.y, nf.z, 0.28),
-              stroke: palette.strokeDark,
-              lineWidth: 0.9,
-            });
-          }
-          if (nb.z > -0.35) {
-            faces.push({
-              pts: [...backRing].reverse(),
-              depth: bDepth,
-              fill: shadeRgb(baseRgb, nb.x, nb.y, nb.z, 0.28),
-              stroke: palette.strokeDark,
-              lineWidth: 0.9,
-            });
+          const cFront = toView(cx, 0, z1);
+          const cBack = toView(cx, 0, z0);
+          const fillF = shadeRgb(baseRgb, nf.x, nf.y, nf.z, 0.3);
+          const fillB = shadeRgb(baseRgb, nb.x, nb.y, nb.z, 0.3);
+          // 扇形三角化端盖，每个扇片按局部质心深度排序，杜绝大圆盘切穿阶梯轴/轮毂
+          for (let i = 0; i < segs; i += 1) {
+            const next = (i + 1) % segs;
+            if (nf.z > -0.35) {
+              const tri = [cFront, frontRing[i], frontRing[next]];
+              faces.push({
+                pts: tri,
+                depth: (tri[0].z + tri[1].z + tri[2].z) / 3 + 0.08 * nf.z,
+                fill: fillF,
+              });
+            }
+            if (nb.z > -0.35) {
+              const tri = [cBack, backRing[next], backRing[i]];
+              faces.push({
+                pts: tri,
+                depth: (tri[0].z + tri[1].z + tri[2].z) / 3 + 0.08 * nb.z,
+                fill: fillB,
+              });
+            }
           }
 
           // 轴端键槽槽口（直观显示转动角速度与相位）
           if (drawKeyway) {
-            const capZ = nf.z >= nb.z ? z1 + 0.15 : z0 - 0.15;
+            const capZ = nf.z >= nb.z ? z1 + 0.18 : z0 - 0.18;
             const kw = r * 0.34;
             const kd = r * 0.28;
             const cosT = Math.cos(theta);
@@ -624,14 +611,14 @@ export default function App() {
             );
             faces.push({
               pts: kPts,
-              depth: kPts.reduce((acc, p) => acc + p.z, 0) / 4 + 0.6,
+              depth: kPts.reduce((acc, p) => acc + p.z, 0) / 4 + 0.45,
               fill: isDark ? "#0f172a" : "#334155",
             });
           }
         }
       };
 
-      // 构造完整 3D 挤出渐开线齿轮（前后端面 + 全部挤出齿面 + 轮毂凸台 + 阶梯传动轴）
+      // 构造完整 3D 挤出渐开线齿轮（按单齿局部三角化端面 + 真镂空四辐轮毂，360° 绝对零穿模/自遮挡）
       const pushGear3D = (
         cx: number,
         gear: GearMetrics,
@@ -654,7 +641,7 @@ export default function App() {
           backPts.push(toView(wx, wy, -halfB));
         }
 
-        // 所有挤出齿廓侧面（齿顶面、渐开线齿面、齿根槽）
+        // 1. 所有挤出齿廓侧面（齿顶面、渐开线齿面、齿根槽）
         const nPts = profile.length;
         for (let i = 0; i < nPts; i += 1) {
           const next = (i + 1) % nPts;
@@ -664,7 +651,6 @@ export default function App() {
           const dy = p1.y - p0.y;
           const len = Math.hypot(dx, dy);
           if (len < 1e-4) continue;
-          // 轮廓逆时针排列，外法线在局部坐标系为 (dy, -dx)
           const lnx = dy / len;
           const lny = -dx / len;
           const wnx = lnx * cosT - lny * sinT;
@@ -677,154 +663,207 @@ export default function App() {
           faces.push({
             pts: q,
             depth,
-            fill: shadeRgb(bodyRgb, n.x, n.y, n.z, 0.36),
+            fill: shadeRgb(bodyRgb, n.x, n.y, n.z, 0.42),
           });
         }
 
-        // 前后齿盘主端面
+        // 2. 按单齿/扇区局部三角化齿轮前后端面（彻底消除整体大圆盘自遮挡轮毂与齿侧的缺陷！）
         const nf = rotNormal(0, 0, 1);
         const nb = rotNormal(0, 0, -1);
-        const frontCenterDepth = toView(cx, 0, halfB).z;
-        const backCenterDepth = toView(cx, 0, -halfB).z;
-
-        if (nf.z > -0.35) {
-          faces.push({
-            pts: frontPts,
-            depth: frontCenterDepth,
-            fill: shadeRgb(bodyRgb, nf.x, nf.y, nf.z, 0.22),
-            stroke: palette.strokeDark,
-            lineWidth: 0.9,
-          });
-        }
-        if (nb.z > -0.35) {
-          faces.push({
-            pts: [...backPts].reverse(),
-            depth: backCenterDepth,
-            fill: shadeRgb(bodyRgb, nb.x, nb.y, nb.z, 0.22),
-            stroke: palette.strokeDark,
-            lineWidth: 0.9,
-          });
-        }
-
-        // 齿轮腹板减重孔与凹槽环（大齿轮展示典型工业轮辐感）
-        const visibleCapZ = nf.z >= nb.z ? halfB + 0.12 : -halfB - 0.12;
-        const capN = nf.z >= nb.z ? nf : nb;
+        const fillFront = shadeRgb(bodyRgb, nf.x, nf.y, nf.z, 0.28);
+        const fillBack = shadeRgb(bodyRgb, nb.x, nb.y, nb.z, 0.28);
         const webR = gear.rf * 0.78;
         const hubR = Math.max(sys.m * 1.9, Math.min(gear.rf * 0.44, sys.m * 5.2));
         const shaftR = Math.max(sys.m * 1.0, hubR * 0.54);
+        const hasSpokes = webR > hubR * 1.48;
+        const rimInnerR = hasSpokes ? webR : hubR * 0.92;
+        const ptsPerTooth = Math.round(nPts / gear.z);
+        const pitchStep = (2 * Math.PI) / gear.z;
 
-        if (webR > hubR * 1.35) {
-          const webPts: Vec3[] = [];
-          const wSegs = 28;
-          for (let i = 0; i < wSegs; i += 1) {
-            const a = (i / wSegs) * Math.PI * 2;
-            webPts.push(toView(cx + webR * Math.cos(a), webR * Math.sin(a), visibleCapZ));
-          }
-          faces.push({
-            pts: webPts,
-            depth: toView(cx, 0, visibleCapZ).z + 0.1,
-            fill: shadeRgb(
-              [Math.round(bodyRgb[0] * 0.78), Math.round(bodyRgb[1] * 0.78), Math.round(bodyRgb[2] * 0.78)],
-              capN.x,
-              capN.y,
-              capN.z,
-              0.12,
-            ),
-            stroke: palette.strokeDark,
-            lineWidth: 0.8,
-          });
+        for (let k = 0; k < gear.z; k += 1) {
+          const iStart = k * ptsPerTooth;
+          const iEnd = Math.min(nPts, (k + 1) * ptsPerTooth);
+          const aMid = theta + k * pitchStep;
+          const rootAnchorF = toView(cx + gear.rf * 0.97 * Math.cos(aMid), gear.rf * 0.97 * Math.sin(aMid), halfB);
+          const rootAnchorB = toView(cx + gear.rf * 0.97 * Math.cos(aMid), gear.rf * 0.97 * Math.sin(aMid), -halfB);
 
-          // 4 个圆形减重孔
-          const holeRingR = (webR + hubR) * 0.52;
-          const holeR = Math.min((webR - hubR) * 0.3, holeRingR * 0.32);
-          if (holeR > sys.m * 0.7) {
-            for (let hIdx = 0; hIdx < 4; hIdx += 1) {
-              const ha = theta + (hIdx * Math.PI) / 2 + Math.PI / 4;
-              const hx = cx + holeRingR * Math.cos(ha);
-              const hy = holeRingR * Math.sin(ha);
-              const hPts: Vec3[] = [];
-              for (let s = 0; s < 14; s += 1) {
-                const sa = (s / 14) * Math.PI * 2;
-                hPts.push(toView(hx + holeR * Math.cos(sa), hy + holeR * Math.sin(sa), visibleCapZ + 0.08));
-              }
+          // 每个齿廓的局部前后端面三角扇
+          for (let i = iStart; i < iEnd; i += 1) {
+            const next = (i + 1) % nPts;
+            if (nf.z > -0.35) {
+              const tri = [rootAnchorF, frontPts[i], frontPts[next]];
               faces.push({
-                pts: hPts,
-                depth: toView(hx, hy, visibleCapZ).z + 0.2,
-                fill: isDark ? "#0a0f1c" : "#cbd5e1",
-                stroke: palette.strokeDark,
-                lineWidth: 0.8,
+                pts: tri,
+                depth: (tri[0].z + tri[1].z + tri[2].z) / 3 + 0.14 * nf.z,
+                fill: fillFront,
               });
-              const holeFront: Vec3[] = [];
-              const holeBack: Vec3[] = [];
-              for (let s = 0; s < 14; s += 1) {
-                const sa = (s / 14) * Math.PI * 2;
-                holeFront.push(toView(hx + holeR * Math.cos(sa), hy + holeR * Math.sin(sa), halfB));
-                holeBack.push(toView(hx + holeR * Math.cos(sa), hy + holeR * Math.sin(sa), -halfB));
-              }
-              for (let s = 0; s < 14; s += 1) {
-                const next = (s + 1) % 14;
-                const midA = ((s + 0.5) / 14) * Math.PI * 2;
-                const nHole = rotNormal(-Math.cos(midA), -Math.sin(midA), 0);
-                faces.push({
-                  pts: [holeBack[s], holeBack[next], holeFront[next], holeFront[s]],
-                  depth: (holeBack[s].z + holeBack[next].z + holeFront[next].z + holeFront[s].z) * 0.25,
-                  fill: shadeRgb(
-                    [Math.round(bodyRgb[0] * 0.55), Math.round(bodyRgb[1] * 0.55), Math.round(bodyRgb[2] * 0.55)],
-                    nHole.x,
-                    nHole.y,
-                    nHole.z,
-                    0.18,
-                  ),
-                });
-              }
+            }
+            if (nb.z > -0.35) {
+              const tri = [rootAnchorB, backPts[next], backPts[i]];
+              faces.push({
+                pts: tri,
+                depth: (tri[0].z + tri[1].z + tri[2].z) / 3 + 0.14 * nb.z,
+                fill: fillBack,
+              });
+            }
+          }
+
+          // 轮缘环形端面扇片 (rimInnerR -> rf) + 轮缘内圆柱壁
+          const a0 = theta + (k - 0.5) * pitchStep;
+          const a1 = theta + (k + 0.5) * pitchStep;
+          const rInF0 = toView(cx + rimInnerR * Math.cos(a0), rimInnerR * Math.sin(a0), halfB);
+          const rInF1 = toView(cx + rimInnerR * Math.cos(a1), rimInnerR * Math.sin(a1), halfB);
+          const rOutF0 = toView(cx + gear.rf * Math.cos(a0), gear.rf * Math.sin(a0), halfB);
+          const rOutF1 = toView(cx + gear.rf * Math.cos(a1), gear.rf * Math.sin(a1), halfB);
+
+          const rInB0 = toView(cx + rimInnerR * Math.cos(a0), rimInnerR * Math.sin(a0), -halfB);
+          const rInB1 = toView(cx + rimInnerR * Math.cos(a1), rimInnerR * Math.sin(a1), -halfB);
+          const rOutB0 = toView(cx + gear.rf * Math.cos(a0), gear.rf * Math.sin(a0), -halfB);
+          const rOutB1 = toView(cx + gear.rf * Math.cos(a1), gear.rf * Math.sin(a1), -halfB);
+
+          if (nf.z > -0.35) {
+            const qF = [rInF0, rOutF0, rOutF1, rInF1];
+            faces.push({
+              pts: qF,
+              depth: (qF[0].z + qF[1].z + qF[2].z + qF[3].z) * 0.25 + 0.12 * nf.z,
+              fill: fillFront,
+            });
+          }
+          if (nb.z > -0.35) {
+            const qB = [rInB0, rInB1, rOutB1, rOutB0];
+            faces.push({
+              pts: qB,
+              depth: (qB[0].z + qB[1].z + qB[2].z + qB[3].z) * 0.25 + 0.12 * nb.z,
+              fill: fillBack,
+            });
+          }
+
+          if (hasSpokes) {
+            const nIn = rotNormal(-Math.cos(aMid), -Math.sin(aMid), 0);
+            if (nIn.z > -0.45) {
+              const qWall = [rInB0, rInB1, rInF1, rInF0];
+              faces.push({
+                pts: qWall,
+                depth: (qWall[0].z + qWall[1].z + qWall[2].z + qWall[3].z) * 0.25,
+                fill: shadeRgb(
+                  [Math.round(bodyRgb[0] * 0.72), Math.round(bodyRgb[1] * 0.72), Math.round(bodyRgb[2] * 0.72)],
+                  nIn.x,
+                  nIn.y,
+                  nIn.z,
+                  0.22,
+                ),
+              });
             }
           }
         }
 
-        // 根切警示高亮环（当 z < z_min 时在齿根圆与基圆之间标出）
-        if (gear.undercut && gear.rf < gear.rb) {
-          const uPts: Vec3[] = [];
-          for (let i = 0; i < 32; i += 1) {
-            const a = (i / 32) * Math.PI * 2;
-            uPts.push(toView(cx + gear.rb * Math.cos(a), gear.rb * Math.sin(a), visibleCapZ + 0.05));
+        // 3. 大齿轮真镂空四辐加强筋（真实穿透窗口 + 封闭六面辐条，绝无假孔凸出穿模）
+        if (hasSpokes) {
+          const spokeHalfZ = halfB * 0.62;
+          const spokeHalfW = Math.max(sys.m * 0.75, (webR - hubR) * 0.2);
+          const spokeRgb: [number, number, number] = [
+            Math.round(bodyRgb[0] * 0.86),
+            Math.round(bodyRgb[1] * 0.86),
+            Math.round(bodyRgb[2] * 0.86),
+          ];
+          for (let sIdx = 0; sIdx < 4; sIdx += 1) {
+            const sa = theta + (sIdx * Math.PI) / 2;
+            const ux = Math.cos(sa);
+            const uy = Math.sin(sa);
+            const vx = -uy;
+            const vy = ux;
+            const r0 = hubR * 0.92;
+            const r1 = webR * 1.02;
+            const corners: Vec2[] = [
+              { x: cx + ux * r0 - vx * spokeHalfW, y: uy * r0 - vy * spokeHalfW },
+              { x: cx + ux * r1 - vx * spokeHalfW, y: uy * r1 - vy * spokeHalfW },
+              { x: cx + ux * r1 + vx * spokeHalfW, y: uy * r1 + vy * spokeHalfW },
+              { x: cx + ux * r0 + vx * spokeHalfW, y: uy * r0 + vy * spokeHalfW },
+            ];
+            const fP = corners.map((c) => toView(c.x, c.y, spokeHalfZ));
+            const bP = corners.map((c) => toView(c.x, c.y, -spokeHalfZ));
+            if (nf.z > -0.35) {
+              faces.push({
+                pts: fP,
+                depth: (fP[0].z + fP[1].z + fP[2].z + fP[3].z) * 0.25 + 0.06 * nf.z,
+                fill: shadeRgb(spokeRgb, nf.x, nf.y, nf.z, 0.24),
+              });
+            }
+            if (nb.z > -0.35) {
+              faces.push({
+                pts: [bP[0], bP[3], bP[2], bP[1]],
+                depth: (bP[0].z + bP[1].z + bP[2].z + bP[3].z) * 0.25 + 0.06 * nb.z,
+                fill: shadeRgb(spokeRgb, nb.x, nb.y, nb.z, 0.24),
+              });
+            }
+            const nSide1 = rotNormal(-vx, -vy, 0);
+            const nSide2 = rotNormal(vx, vy, 0);
+            if (nSide1.z > -0.45) {
+              const q1 = [bP[0], bP[1], fP[1], fP[0]];
+              faces.push({
+                pts: q1,
+                depth: (q1[0].z + q1[1].z + q1[2].z + q1[3].z) * 0.25,
+                fill: shadeRgb(spokeRgb, nSide1.x, nSide1.y, nSide1.z, 0.28),
+              });
+            }
+            if (nSide2.z > -0.45) {
+              const q2 = [bP[2], bP[3], fP[3], fP[2]];
+              faces.push({
+                pts: q2,
+                depth: (q2[0].z + q2[1].z + q2[2].z + q2[3].z) * 0.25,
+                fill: shadeRgb(spokeRgb, nSide2.x, nSide2.y, nSide2.z, 0.28),
+              });
+            }
           }
-          faces.push({
-            pts: uPts,
-            depth: toView(cx, 0, visibleCapZ).z + 0.15,
-            fill: palette.undercut,
-          });
         }
 
-        // 3D 凸台轮毂与双侧伸出阶梯轴（带键槽）
+        // 4. 根切警示高亮环（当 z < z_min 时在齿根圆与基圆之间局部环形标出）
+        if (gear.undercut && gear.rf < gear.rb) {
+          const capZ = nf.z >= nb.z ? halfB + 0.12 : -halfB - 0.12;
+          const uSegs = 28;
+          for (let i = 0; i < uSegs; i += 1) {
+            const a0 = (i / uSegs) * Math.PI * 2;
+            const a1 = ((i + 1) / uSegs) * Math.PI * 2;
+            const qU = [
+              toView(cx + gear.rf * Math.cos(a0), gear.rf * Math.sin(a0), capZ),
+              toView(cx + gear.rb * Math.cos(a0), gear.rb * Math.sin(a0), capZ),
+              toView(cx + gear.rb * Math.cos(a1), gear.rb * Math.sin(a1), capZ),
+              toView(cx + gear.rf * Math.cos(a1), gear.rf * Math.sin(a1), capZ),
+            ];
+            faces.push({
+              pts: qU,
+              depth: (qU[0].z + qU[1].z + qU[2].z + qU[3].z) * 0.25 + 0.22,
+              fill: palette.undercut,
+            });
+          }
+        }
+
+        // 5. 高细分 3D 凸台轮毂与双侧伸出阶梯轴（带键槽）
         const hubHalf = halfB + sys.m * 0.9;
         const shaftHalf = halfB + sys.m * 2.4;
-        pushCylinder(cx, hubR, -hubHalf, hubHalf, hubRgb, 20, theta, true, false);
-        pushCylinder(cx, shaftR, -shaftHalf, shaftHalf, shaftColor, 18, theta, true, true);
+        pushCylinder(cx, hubR, -hubHalf, hubHalf, hubRgb, 36, theta, true, false);
+        pushCylinder(cx, shaftR, -shaftHalf, shaftHalf, shaftColor, 32, theta, true, true);
       };
 
       pushGear3D(-sys.g1.r, sys.g1, prof1, theta1, steelColor, steelHub);
       pushGear3D(sys.g2.r, sys.g2, prof2, theta2, bronzeColor, bronzeHub);
 
-      // 画家算法按视空间深度由远到近绘制所有 3D 面片
-      faces.sort((a, b) => a.depth - b.depth);
-
-      for (let i = 0; i < faces.length; i += 1) {
-        const f = faces[i];
-        ctx.beginPath();
-        for (let j = 0; j < f.pts.length; j += 1) {
-          const pr = project(f.pts[j]);
-          if (j === 0) ctx.moveTo(pr.sx, pr.sy);
-          else ctx.lineTo(pr.sx, pr.sy);
-        }
-        ctx.closePath();
-        ctx.fillStyle = f.fill;
-        ctx.fill();
-        if (f.stroke) {
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth ?? 1;
-          ctx.stroke();
-        }
-      }
+      // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+      const zPolys: ZPoly[] = faces.map((f) => {
+        const isTranslucent = f.fill.startsWith("rgba");
+        return {
+          pts: f.pts.map((pt) => {
+            const pr = project(pt);
+            return { x: pr.sx, y: pr.sy, z: pt.z };
+          }),
+          fill: f.fill,
+          alpha: isTranslucent ? 0.94 : 1,
+          stroke: f.stroke,
+          lineWidth: f.lineWidth,
+          zBias: isTranslucent ? 0.0015 : 0,
+        };
+      });
+      renderPolysZBuffer(ctx, W, H, dpr, zPolys, { largerZCloser: true, camDist });
 
       // 3D 空间特征圆叠层（绘于靠相机一侧端面）
       const overlayZ = rotNormal(0, 0, 1).z >= 0 ? halfB + 0.4 : -halfB - 0.4;
@@ -931,13 +970,32 @@ export default function App() {
       ctx.textAlign = "left";
       ctx.fillText("P", pNode.sx + 7, pNode.sy - 7);
 
-      const o1Lbl = project(toView(-sys.g1.r, -sys.g1.ra - sys.m * 1.4, 0));
-      const o2Lbl = project(toView(sys.g2.r, -sys.g2.ra - sys.m * 1.4, 0));
-      ctx.textAlign = "center";
-      ctx.fillStyle = palette.label;
-      ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-      ctx.fillText(`主动钢轮 O₁ (z₁=${sys.g1.z})`, o1Lbl.sx, Math.max(18, o1Lbl.sy));
-      ctx.fillText(`从动铜轮 O₂ (z₂=${sys.g2.z})`, o2Lbl.sx, Math.max(18, o2Lbl.sy));
+      const o1Anchor = project(toView(-sys.g1.r, -sys.g1.ra * 0.72, 0));
+      const o2Anchor = project(toView(sys.g2.r, -sys.g2.ra * 0.72, 0));
+      drawStudioCallout(
+        ctx,
+        W,
+        H,
+        14,
+        24,
+        `主动钢轮 O₁ (z₁=${sys.g1.z})`,
+        isDark ? "#38bdf8" : "#0284c7",
+        isDark,
+        { x: o1Anchor.sx, y: o1Anchor.sy },
+        "left",
+      );
+      drawStudioCallout(
+        ctx,
+        W,
+        H,
+        W - 14,
+        24,
+        `从动铜轮 O₂ (z₂=${sys.g2.z})`,
+        isDark ? "#fbbf24" : "#b45309",
+        isDark,
+        { x: o2Anchor.sx, y: o2Anchor.sy },
+        "right",
+      );
 
       // 左下角操作提示 + 右下角中心距
       ctx.font = "500 11px system-ui, -apple-system, sans-serif";
@@ -1077,11 +1135,11 @@ export default function App() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-          <Toggle label="分度圆 (d)" value={showPitch} onChange={setShowPitch} />
-          <Toggle label="齿顶圆 (d_a)" value={showAddendum} onChange={setShowAddendum} />
-          <Toggle label="基圆 (d_b)" value={showBase} onChange={setShowBase} />
-          <Toggle label="啮合线与 3D 接触线 (B₁B₂)" value={showLineOfAction} onChange={setShowLineOfAction} />
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <Toggle label="分度圆" value={showPitch} onChange={setShowPitch} />
+          <Toggle label="齿顶圆" value={showAddendum} onChange={setShowAddendum} />
+          <Toggle label="基圆" value={showBase} onChange={setShowBase} />
+          <Toggle label="啮合线" value={showLineOfAction} onChange={setShowLineOfAction} />
         </div>
       </Section>
 
@@ -1089,7 +1147,7 @@ export default function App() {
         <Grid columns={2} plain>
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>模数 m（决定轮齿尺寸）</span>
+              <span>模数 m</span>
               <span style={valueMonoStyle}>{m.toFixed(1)} mm</span>
             </div>
             <input
@@ -1105,14 +1163,14 @@ export default function App() {
 
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>压力角 α（决定基圆大小与最少齿数）</span>
+              <span>压力角 α</span>
               <span style={valueMonoStyle}>{alphaDeg}°</span>
             </div>
             <Segmented<"14.5" | "20" | "25">
               options={[
-                { value: "14.5", label: "14.5°（旧标准）" },
-                { value: "20", label: "20°（国标）" },
-                { value: "25", label: "25°（重载）" },
+                { value: "14.5", label: "14.5°" },
+                { value: "20", label: "20° 国标" },
+                { value: "25", label: "25° 重载" },
               ]}
               value={alphaStr}
               onChange={(v: "14.5" | "20" | "25") => setAlphaStr(v)}
@@ -1153,7 +1211,7 @@ export default function App() {
 
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>齿宽 b（立体厚度，{faceFactor}m）</span>
+              <span>齿宽 b ({faceFactor}m)</span>
               <span style={valueMonoStyle}>{sys.b.toFixed(1)} mm</span>
             </div>
             <input

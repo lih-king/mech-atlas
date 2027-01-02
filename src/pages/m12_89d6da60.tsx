@@ -23,6 +23,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
+import { drawStudioBackdrop, renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 type JointMode = "single" | "double";
 
@@ -39,7 +40,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -134,8 +135,7 @@ export default function UniversalJointLab() {
 
   useCanvasWheel(canvas3DRef, (e) => {
     e.preventDefault();
-    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode, 0.62, 2.8);
   });
 
   const camRef = useRef({
@@ -243,9 +243,8 @@ export default function UniversalJointLab() {
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssW, cssH);
-
     const isDark = theme.kind === "dark";
+    drawStudioBackdrop(ctx, cssW, cssH, isDark);
     const blue = theme.dataviz.categorical[0];
     const yellow = theme.dataviz.categorical[1];
     const cyan = theme.dataviz.categorical[2];
@@ -274,7 +273,7 @@ export default function UniversalJointLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(160, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -317,10 +316,10 @@ export default function UniversalJointLab() {
       const pd = project(d);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: computeShade(a, b, c, base),
@@ -335,7 +334,7 @@ export default function UniversalJointLab() {
       let dSum = 0;
       for (const p of proj) dSum += p.depth;
       faces.push({
-        pts: proj.map((p) => ({ x: p.x, y: p.y })),
+        pts: proj.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dSum / proj.length,
         fill: computeShade(verts[0], verts[1], verts[2], base),
         stroke,
@@ -614,23 +613,8 @@ export default function UniversalJointLab() {
       );
     }
 
-    // Painter's Algorithm 深度排序绘制
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      ctx.fillStyle = f.fill;
-      ctx.fill();
-      if (f.stroke) {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.lineWidth ?? 0.8;
-        ctx.stroke();
-      }
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // 可开关 3D 标注层（轴线、轴间夹角 α 扇形、关键部位标签）
     if (showLabels) {
@@ -979,10 +963,91 @@ export default function UniversalJointLab() {
       width="wide"
       lang="zh-Hans"
     >
+      <Section
+        heading="3D 实体虎克铰空间仿真"
+        caption="主动叉 + 十字轴 + 从动叉空间正交锁合，支持拖动旋转、滚轮缩放、双击复位"
+        actions={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <Button
+              label={playing ? "暂停运转" : "继续运转"}
+              variant="primary"
+              icon="play"
+              onClick={() => setPlaying((v) => !v)}
+            />
+            <Button label="3D 轴测" variant="quiet" onClick={() => setViewPreset(-24, 20, 1)} />
+            <Button label="俯视看摆动" variant="quiet" onClick={() => setViewPreset(0, 60, 1)} />
+            <Button label="正视看夹角" variant="quiet" onClick={() => setViewPreset(0, 0, 1.05)} />
+          </div>
+        }
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+            marginBottom: 12,
+          }}
+        >
+          <Segmented<JointMode>
+            value={mode}
+            onChange={(val: JointMode) => setMode(val)}
+            options={[
+              { value: "single", label: "单万向节（不等速）" },
+              { value: "double", label: "双万向节（等速传动）" },
+            ]}
+          />
+          <Toggle
+            label="显示 3D 夹角与部位标注"
+            value={showLabels}
+            onChange={(v: boolean) => setShowLabels(v)}
+          />
+        </div>
+
+        <div
+          style={{
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            overflow: "hidden",
+          }}
+        >
+          <canvas
+            ref={canvas3DRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              camRef.current.dragging = true;
+              camRef.current.lastX = e.clientX;
+              camRef.current.lastY = e.clientY;
+              camRef.current.velYaw = 0;
+              camRef.current.velPitch = 0;
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (!camRef.current.dragging) return;
+              const dx = e.clientX - camRef.current.lastX;
+              const dy = e.clientY - camRef.current.lastY;
+              camRef.current.lastX = e.clientX;
+              camRef.current.lastY = e.clientY;
+              const stepYaw = dx * 0.45;
+              const stepPitch = dy * 0.4;
+              camRef.current.targetYaw += stepYaw;
+              camRef.current.targetPitch = Math.max(-65, Math.min(65, camRef.current.targetPitch + stepPitch));
+              camRef.current.velYaw = stepYaw * 0.45;
+              camRef.current.velPitch = stepPitch * 0.45;
+            }}
+            onPointerUp={() => {
+              camRef.current.dragging = false;
+            }}
+            onPointerLeave={() => {
+              camRef.current.dragging = false;
+            }}
+            onDoubleClick={() => setViewPreset(-24, 20, 1)}
+            style={{ width: "100%", height: 430, display: "block", cursor: "grab", touchAction: "none" }}
+          />
+        </div>
+      </Section>
+
       <Section heading="实时传动比与不等速性监测">
-        <Text>
-          单个万向节在轴间存在夹角 α 时，从动轴角速度 ω₂ 每转一圈会出现两次周期性波动；成对布置为双万向节（α₁ = α₂ 且中间轴两叉同平面）即可完全抵消波动实现等速传动。
-        </Text>
         <Metrics
           metrics={[
             {
@@ -1011,140 +1076,37 @@ export default function UniversalJointLab() {
         />
       </Section>
 
-      <Section
-        heading="3D 空间联动与角速度波动曲线"
-        actions={
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <Button
-              label={playing ? "暂停运转" : "继续运转"}
-              variant="primary"
-              icon="play"
-              onClick={() => setPlaying((v) => !v)}
-            />
-            <Button label="3D 轴测" variant="quiet" onClick={() => setViewPreset(-24, 20, 1)} />
-            <Button label="俯视看摆动" variant="quiet" onClick={() => setViewPreset(0, 60, 1)} />
-            <Button label="正视看夹角" variant="quiet" onClick={() => setViewPreset(0, 0, 1.05)} />
-          </div>
-        }
-      >
+      <Section heading="角速度波动曲线与参数调节" caption="在曲线上点击或拖动可定位主动轴转角 φ₁">
         <div
           style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-            marginBottom: 14,
+            border: `1px solid ${theme.border.default}`,
+            borderRadius: theme.radius.xl,
+            background: theme.bg.base,
+            padding: 12,
           }}
         >
-          <Segmented<JointMode>
-            value={mode}
-            onChange={(val: JointMode) => setMode(val)}
-            options={[
-              { value: "single", label: "单万向节（不等速）" },
-              { value: "double", label: "双万向节（等速传动）" },
-            ]}
-          />
-          <Toggle
-            label="显示 3D 夹角与部位标注"
-            value={showLabels}
-            onChange={(v: boolean) => setShowLabels(v)}
+          <canvas
+            ref={chartCanvasRef}
+            onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
+              draggingChartRef.current = true;
+              scrubChart(e);
+            }}
+            onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
+              if (draggingChartRef.current) scrubChart(e);
+            }}
+            onPointerUp={() => {
+              draggingChartRef.current = false;
+            }}
+            onPointerLeave={() => {
+              draggingChartRef.current = false;
+            }}
+            style={{ width: "100%", height: 340, display: "block", cursor: "ew-resize", touchAction: "none" }}
           />
         </div>
 
-        <Grid columns={2}>
-          <div
-            style={{
-              border: `1px solid ${theme.border.default}`,
-              borderRadius: theme.radius.xl,
-              background: theme.bg.base,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: theme.font.label.fontSize,
-                fontWeight: theme.weight.semibold,
-                color: theme.text.secondary,
-                marginBottom: 6,
-              }}
-            >
-              3D 实体虎克铰模型（主动叉 + 十字轴 + 从动叉空间正交锁合）
-            </div>
-            <canvas
-              ref={canvas3DRef}
-              onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                camRef.current.dragging = true;
-                camRef.current.lastX = e.clientX;
-                camRef.current.lastY = e.clientY;
-                camRef.current.velYaw = 0;
-                camRef.current.velPitch = 0;
-              }}
-              onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (!camRef.current.dragging) return;
-                const dx = e.clientX - camRef.current.lastX;
-                const dy = e.clientY - camRef.current.lastY;
-                camRef.current.lastX = e.clientX;
-                camRef.current.lastY = e.clientY;
-                const stepYaw = dx * 0.45;
-                const stepPitch = dy * 0.4;
-                camRef.current.targetYaw += stepYaw;
-                camRef.current.targetPitch = Math.max(-65, Math.min(65, camRef.current.targetPitch + stepPitch));
-                camRef.current.velYaw = stepYaw * 0.45;
-                camRef.current.velPitch = stepPitch * 0.45;
-              }}
-              onPointerUp={() => {
-                camRef.current.dragging = false;
-              }}
-              onPointerLeave={() => {
-                camRef.current.dragging = false;
-              }}
-              onDoubleClick={() => setViewPreset(-24, 20, 1)}
-              style={{ width: "100%", height: 400, display: "block", cursor: "grab", touchAction: "none" }}
-            />
-          </div>
-
-          <div
-            style={{
-              border: `1px solid ${theme.border.default}`,
-              borderRadius: theme.radius.xl,
-              background: theme.bg.base,
-              padding: 12,
-            }}
-          >
-            <div
-              style={{
-                fontSize: theme.font.label.fontSize,
-                fontWeight: theme.weight.semibold,
-                color: theme.text.secondary,
-                marginBottom: 6,
-              }}
-            >
-              角速度波动 ω/ω₁ 与相位差曲线（点击或拖动定位 φ₁）
-            </div>
-            <canvas
-              ref={chartCanvasRef}
-              onPointerDown={(e: PointerEvent<HTMLCanvasElement>) => {
-                draggingChartRef.current = true;
-                scrubChart(e);
-              }}
-              onPointerMove={(e: PointerEvent<HTMLCanvasElement>) => {
-                if (draggingChartRef.current) scrubChart(e);
-              }}
-              onPointerUp={() => {
-                draggingChartRef.current = false;
-              }}
-              onPointerLeave={() => {
-                draggingChartRef.current = false;
-              }}
-              style={{ width: "100%", height: 400, display: "block", cursor: "ew-resize", touchAction: "none" }}
-            />
-          </div>
-        </Grid>
-
         <div
           style={{
-            marginTop: 16,
+            marginTop: 14,
             border: `1px solid ${theme.border.default}`,
             borderRadius: theme.radius.xl,
             background: theme.bg.base,
