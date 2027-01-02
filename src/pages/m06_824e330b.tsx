@@ -904,10 +904,10 @@ export default function App() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-          <Toggle label="一键纯净动态视角" value={pureMode} onChange={setPureMode} />
-          <Toggle label="中间平面剖视（直看齿槽咬合）" value={sectionMidplane} onChange={setSectionMidplane} />
-          <Toggle label="显示 3D 标注与推进方向" value={showLabels} onChange={setShowLabels} disabled={pureMode} />
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <Toggle label="纯净视角" value={pureMode} onChange={setPureMode} />
+          <Toggle label="中面剖视" value={sectionMidplane} onChange={setSectionMidplane} />
+          <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} disabled={pureMode} />
         </div>
       </Section>
 
@@ -915,7 +915,7 @@ export default function App() {
         <Grid columns={2} plain>
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>蜗杆头数 z₁（决定导程角 γ 与自锁性）</span>
+              <span>蜗杆头数 z₁</span>
               <span style={valueMonoStyle}>{z1} 头</span>
             </div>
             <input

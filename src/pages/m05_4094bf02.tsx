@@ -1031,10 +1031,10 @@ export default function App() {
 
   const modeText =
     mode === "ringFixed"
-      ? "固定内齿圈：太阳轮输入、行星架输出。传动比 iₛₕʳ = 1 + zᵣ/zₛ，输入与输出同向，减速比大、输出扭矩增大。常见于减速器主传动。"
+      ? "太阳轮输入 → 行星架同向减速增扭（i = 1 + zᵣ/zₛ）"
       : mode === "carrierFixed"
-        ? "固定行星架：太阳轮输入、内齿圈输出。传动比 iₛᵣᴴ = −zᵣ/zₛ，输出与输入反向，相当于定轴倒档减速。"
-        : "固定太阳轮：内齿圈输入、行星架输出。传动比 iᵣₕˢ = 1 + zₛ/zᵣ，同向但减速比较小，适合需要同向微减速的场合。";
+        ? "太阳轮输入 → 内齿圈反向定轴减速（i = −zᵣ/zₛ）"
+        : "内齿圈输入 → 行星架同向微减速（i = 1 + zₛ/zᵣ）";
 
   const onZs = (e: ChangeEvent<HTMLInputElement>) => setZs(Number(e.target.value));
   const onZp = (e: ChangeEvent<HTMLInputElement>) => setZp(Number(e.target.value));
@@ -1082,22 +1082,6 @@ export default function App() {
               { value: "cut", label: "透视剖开" },
             ]}
           />
-          <div style={{ display: "flex", gap: 6 }}>
-            <Button
-              label="放大"
-              variant="quiet"
-              onClick={() => {
-                camTarget.current.zoom = Math.min(2.6, camTarget.current.zoom * 1.15);
-              }}
-            />
-            <Button
-              label="缩小"
-              variant="quiet"
-              onClick={() => {
-                camTarget.current.zoom = Math.max(0.55, camTarget.current.zoom / 1.15);
-              }}
-            />
-          </div>
         </div>
         <div ref={wrapRef} style={{ width: "100%" }}>
           <canvas
@@ -1106,10 +1090,10 @@ export default function App() {
           />
         </div>
         <div style={toggles}>
-          <Toggle label="3D 部位与参数标注" value={labels} onChange={setLabels} />
+          <Toggle label="标注" value={labels} onChange={setLabels} />
           <Toggle label="隐藏行星架" value={hideCarrier} onChange={setHideCarrier} />
-          <Toggle label="半透明内齿圈" value={transRing} onChange={setTransRing} />
-          <Toggle label="分度圆与啮合点" value={pitchOn} onChange={setPitchOn} />
+          <Toggle label="透明齿圈" value={transRing} onChange={setTransRing} />
+          <Toggle label="分度圆" value={pitchOn} onChange={setPitchOn} />
         </div>
       </Section>
 

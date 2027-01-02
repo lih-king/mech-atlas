@@ -1134,11 +1134,11 @@ export default function App() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-          <Toggle label="分度圆 (d)" value={showPitch} onChange={setShowPitch} />
-          <Toggle label="齿顶圆 (d_a)" value={showAddendum} onChange={setShowAddendum} />
-          <Toggle label="基圆 (d_b)" value={showBase} onChange={setShowBase} />
-          <Toggle label="啮合线与 3D 接触线 (B₁B₂)" value={showLineOfAction} onChange={setShowLineOfAction} />
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <Toggle label="分度圆" value={showPitch} onChange={setShowPitch} />
+          <Toggle label="齿顶圆" value={showAddendum} onChange={setShowAddendum} />
+          <Toggle label="基圆" value={showBase} onChange={setShowBase} />
+          <Toggle label="啮合线" value={showLineOfAction} onChange={setShowLineOfAction} />
         </div>
       </Section>
 
@@ -1146,7 +1146,7 @@ export default function App() {
         <Grid columns={2} plain>
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>模数 m（决定轮齿尺寸）</span>
+              <span>模数 m</span>
               <span style={valueMonoStyle}>{m.toFixed(1)} mm</span>
             </div>
             <input
@@ -1162,14 +1162,14 @@ export default function App() {
 
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>压力角 α（决定基圆大小与最少齿数）</span>
+              <span>压力角 α</span>
               <span style={valueMonoStyle}>{alphaDeg}°</span>
             </div>
             <Segmented<"14.5" | "20" | "25">
               options={[
-                { value: "14.5", label: "14.5°（旧标准）" },
-                { value: "20", label: "20°（国标）" },
-                { value: "25", label: "25°（重载）" },
+                { value: "14.5", label: "14.5°" },
+                { value: "20", label: "20° 国标" },
+                { value: "25", label: "25° 重载" },
               ]}
               value={alphaStr}
               onChange={(v: "14.5" | "20" | "25") => setAlphaStr(v)}
@@ -1210,7 +1210,7 @@ export default function App() {
 
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>齿宽 b（立体厚度，{faceFactor}m）</span>
+              <span>齿宽 b ({faceFactor}m)</span>
               <span style={valueMonoStyle}>{sys.b.toFixed(1)} mm</span>
             </div>
             <input

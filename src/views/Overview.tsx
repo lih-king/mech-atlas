@@ -81,64 +81,44 @@ export function Overview({ query, category, visited, onQuery, onCategory }: Prop
   };
 
   const progressPct = Math.round((visited.size / MECHANISMS.length) * 100);
+  const isFiltered = Boolean(query || category !== "全部" || onlyUnvisited);
 
   return (
     <div className="overview">
       <header className="overview-hero">
         <div className="overview-hero-main">
-          <p className="eyebrow">INTERACTIVE 3D MECHANICAL ATLAS · 机械工程交互教材</p>
-          <h1>3D 机械设计交互图鉴 · 23 讲</h1>
-          <p className="lede">
-            涵盖齿轮、连杆、凸轮、螺旋、带链、轴承、联轴器与车刀几何。每一讲均配备 360°
-            三维实体实验台、实时运动学解算、剖视/爆炸视图与工程校核曲线。
-          </p>
-          <div className="hero-shortcuts" aria-label="快捷操作提示">
-            <span>
-              <kbd>/</kbd> 快速检索
-            </span>
-            <span>
-              <kbd>←</kbd> <kbd>→</kbd> 切换课程
-            </span>
-            <span>
-              <kbd>Space</kbd> 运转/暂停
-            </span>
-            <span>
-              <kbd>R</kbd> 复位视角
-            </span>
-          </div>
+          <h1>3D 机械设计交互图鉴</h1>
+          <p className="lede">23 讲交互式三维机械实体实验台 · 实时运动学解算与工程曲线</p>
         </div>
 
-        <aside className="overview-progress-card" aria-label="探索进度">
-          <div className="progress-card-top">
-            <span className="progress-card-label">学习探索进度</span>
-            <strong className="progress-card-count">
-              {visited.size} <span>/ {MECHANISMS.length} 讲</span>
-            </strong>
-          </div>
-          <div
-            className="progress-track"
-            role="progressbar"
-            aria-valuenow={visited.size}
-            aria-valuemin={0}
-            aria-valuemax={MECHANISMS.length}
-          >
-            <div className="progress-fill" style={{ width: `${Math.max(progressPct, visited.size > 0 ? 5 : 0)}%` }} />
-          </div>
-          <div className="progress-card-actions">
-            <a
-              href={hrefFor({ view: "detail", num: nextUnvisited.num })}
-              className="hero-start-btn"
-              onMouseEnter={() => preloadPage(nextUnvisited.num)}
-              onFocus={() => preloadPage(nextUnvisited.num)}
+        <div className="overview-hero-side">
+          <div className="hero-progress-inline" aria-label="探索进度">
+            <span className="hero-progress-text">
+              已学 <strong>{visited.size}</strong>/{MECHANISMS.length}
+            </span>
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-valuenow={visited.size}
+              aria-valuemin={0}
+              aria-valuemax={MECHANISMS.length}
             >
-              {visited.size === 0
-                ? `从 #${padNum(nextUnvisited.num)} 开始实验 →`
-                : visited.size === MECHANISMS.length
-                  ? `重温 #01 ${MECHANISMS[0].title} →`
-                  : `继续 #${padNum(nextUnvisited.num)} ${nextUnvisited.title} →`}
-            </a>
+              <div className="progress-fill" style={{ width: `${Math.max(progressPct, visited.size > 0 ? 5 : 0)}%` }} />
+            </div>
           </div>
-        </aside>
+          <a
+            href={hrefFor({ view: "detail", num: nextUnvisited.num })}
+            className="hero-start-btn"
+            onMouseEnter={() => preloadPage(nextUnvisited.num)}
+            onFocus={() => preloadPage(nextUnvisited.num)}
+          >
+            {visited.size === 0
+              ? `开始 #${padNum(nextUnvisited.num)} →`
+              : visited.size === MECHANISMS.length
+                ? `重温 #01 →`
+                : `继续 #${padNum(nextUnvisited.num)} →`}
+          </a>
+        </div>
       </header>
 
       <div className="overview-toolbar">
@@ -154,7 +134,7 @@ export function Overview({ query, category, visited, onQuery, onCategory }: Prop
               type="search"
               value={query}
               onChange={(e) => onQuery(e.target.value)}
-              placeholder="搜索编号、名称、原理、英文词或应用场景（按 / 聚焦），如 齿轮 自锁、geneva"
+              placeholder="搜索编号、名称或原理（如 齿轮、自锁、geneva）"
             />
             {query ? (
               <button
@@ -202,23 +182,23 @@ export function Overview({ query, category, visited, onQuery, onCategory }: Prop
             className={`chip unvisited-chip${onlyUnvisited ? " is-active" : ""}`}
             onClick={() => setOnlyUnvisited((v) => !v)}
           >
-            只看未探索 ({MECHANISMS.length - visited.size})
+            未学 ({MECHANISMS.length - visited.size})
           </button>
         </div>
       </div>
 
-      <div className="overview-status">
-        <p className="result-count">
-          当前显示 <strong>{filtered.length}</strong> / {MECHANISMS.length} 讲
-          {category !== "全部" ? ` · 分类：${category}` : ""}
-          {onlyUnvisited ? " · 仅未探索" : ""}
-        </p>
-        {(query || category !== "全部" || onlyUnvisited) && (
+      {isFiltered ? (
+        <div className="overview-status">
+          <p className="result-count">
+            找到 <strong>{filtered.length}</strong> / {MECHANISMS.length} 讲
+            {category !== "全部" ? ` · ${category}` : ""}
+            {onlyUnvisited ? " · 仅未学" : ""}
+          </p>
           <button type="button" className="reset-inline-btn" onClick={resetFilters}>
-            重置全部筛选
+            重置筛选
           </button>
-        )}
-      </div>
+        </div>
+      ) : null}
 
       {filtered.length === 0 ? (
         <div className="empty-state">
@@ -290,37 +270,22 @@ function MechanismCard({ item, isVisited }: { item: Mechanism; isVisited: boolea
         <MechanismThumb num={item.num} tone={tone} />
         <div className="mech-card-overlay">
           <span className="num-badge">#{padNum(item.num)}</span>
-          <span className="cat-pill" style={{ color: tone, borderColor: tone }}>
-            {item.category}
-          </span>
+          {isVisited ? (
+            <span className="visited-pill" title="已学">
+              已学
+            </span>
+          ) : null}
         </div>
       </div>
 
       <div className="mech-card-body">
         <div className="mech-card-title-row">
           <h2>{item.title}</h2>
-          {isVisited ? (
-            <span className="visited-pill" title="已探索该讲">
-              已学
-            </span>
-          ) : null}
-        </div>
-        <p>{item.summary}</p>
-        {item.applications.length > 0 ? (
-          <div className="app-tags" aria-label="典型应用">
-            {item.applications.slice(0, 3).map((tag) => (
-              <span key={tag} className="app-tag">
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <div className="card-cta-row">
-          <span className="card-cta">进入三维实验台</span>
-          <span className="card-cta-arrow" aria-hidden="true">
-            →
+          <span className="card-cat-text" style={{ color: tone }}>
+            {item.category}
           </span>
         </div>
+        <p>{item.summary}</p>
       </div>
     </a>
   );

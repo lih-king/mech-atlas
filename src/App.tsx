@@ -132,19 +132,18 @@ export default function App() {
                   <span className="brand-mark" aria-hidden="true">
                     ⚙
                   </span>
-                  <span>3D 机械设计交互图鉴</span>
+                  <span>机械设计交互图鉴</span>
                 </a>
-                <span className="app-top-meta">MECH-ATLAS · 23 讲三维实验台</span>
               </div>
               <div className="app-top-actions">
                 <button
                   type="button"
                   className="top-theme-btn"
                   onClick={toggleTheme}
-                  title={themeMode === "dark" ? "切换为清爽浅色蓝图" : "切换为深色 CAD 工作站"}
+                  title={themeMode === "dark" ? "切换浅色主题" : "切换深色主题"}
                 >
                   <span aria-hidden="true">{themeMode === "dark" ? "☀" : "☾"}</span>
-                  <span>{themeMode === "dark" ? "浅色蓝图" : "深色工作站"}</span>
+                  <span>{themeMode === "dark" ? "浅色" : "深色"}</span>
                 </button>
               </div>
             </header>

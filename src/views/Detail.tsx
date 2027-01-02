@@ -1,7 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   CATEGORIES,
-  CATEGORY_TONE,
   MECHANISMS,
   findMechanism,
   matchesQuery,
@@ -215,7 +214,6 @@ export function Detail({
     );
   }
 
-  const tone = CATEGORY_TONE[item.category] ?? "#1a56db";
   const progressPct = Math.round((visited.size / MECHANISMS.length) * 100);
 
   const resetSidebarFilters = () => {
@@ -228,7 +226,7 @@ export function Detail({
       <div className="sidebar-brand-head">
         <a href={hrefFor({ view: "overview" })} className="sidebar-home-link">
           <span>⚙</span>
-          <span>23 讲机械设计图鉴</span>
+          <span>机械设计图鉴</span>
         </a>
         <span className="sidebar-progress-badge">
           {visited.size}/{MECHANISMS.length}
@@ -238,37 +236,30 @@ export function Detail({
         <div style={{ width: `${Math.max(progressPct, visited.size > 0 ? 5 : 0)}%` }} />
       </div>
 
-      <label className="search-field compact">
-        <span className="sr-only">在目录中搜索</span>
-        <input
-          ref={searchRef}
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="检索目录（按 / 聚焦）"
-        />
-      </label>
-
-      <div className="chip-row compact" role="group" aria-label="按类别筛选">
-        <button
-          type="button"
-          aria-pressed={category === "全部"}
-          className={`chip sm${category === "全部" ? " is-active" : ""}`}
-          onClick={() => setCategory("全部")}
+      <div className="sidebar-filter-row">
+        <label className="search-field compact">
+          <span className="sr-only">在目录中搜索</span>
+          <input
+            ref={searchRef}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索 (/)"
+          />
+        </label>
+        <select
+          className="sidebar-cat-select"
+          aria-label="按类别筛选"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
         >
-          全部
-        </button>
-        {CATEGORIES.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={category === name}
-            className={`chip sm${category === name ? " is-active" : ""}`}
-            onClick={() => setCategory(name)}
-          >
-            {name}
-          </button>
-        ))}
+          <option value="全部">全部类别</option>
+          {CATEGORIES.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
       </div>
 
       {list.length === 0 ? (
@@ -283,27 +274,21 @@ export function Detail({
           {list.map((entry) => {
             const isCurrent = entry.num === num;
             const isVisited = visited.has(entry.num);
-            const entryTone = CATEGORY_TONE[entry.category] ?? "#1a56db";
             return (
               <li key={entry.num}>
                 <a
                   href={hrefFor({ view: "detail", num: entry.num })}
                   className={`mech-nav-item${isCurrent ? " is-current" : ""}`}
                   aria-current={isCurrent ? "page" : undefined}
+                  title={`#${padNum(entry.num)} ${entry.title} · ${entry.category}`}
                   onClick={() => onDrawer(false)}
                   onMouseEnter={() => preloadPage(entry.num)}
                   onFocus={() => preloadPage(entry.num)}
                 >
-                  <span className="num-badge sm">#{padNum(entry.num)}</span>
-                  <span className="mech-nav-copy">
-                    <strong>{entry.title}</strong>
-                    <em>
-                      <i style={{ background: entryTone }} aria-hidden="true" />
-                      {entry.category}
-                    </em>
-                  </span>
+                  <span className="nav-num">{padNum(entry.num)}</span>
+                  <span className="mech-nav-title">{entry.title}</span>
                   {isVisited ? (
-                    <span className="visited-dot sm" title="已浏览" aria-label="已浏览" />
+                    <span className="visited-dot sm" title="已学" aria-label="已学" />
                   ) : null}
                 </a>
               </li>
@@ -351,11 +336,12 @@ export function Detail({
           <div className="detail-topbar-left">
             <button
               type="button"
-              className="ghost-btn desktop-only"
-              title="切换目录栏 (B)"
+              className="ghost-btn icon-only desktop-only"
+              title={sidebarOpen ? "收起目录 (B)" : "展开目录 (B)"}
+              aria-label={sidebarOpen ? "收起目录" : "展开目录"}
               onClick={onToggleSidebar}
             >
-              {sidebarOpen ? "收起目录" : "目录"}
+              ☰
             </button>
             <button
               ref={drawerBtnRef}
@@ -363,7 +349,7 @@ export function Detail({
               className="ghost-btn mobile-only"
               onClick={() => onDrawer(true)}
             >
-              目录
+              ☰ 目录
             </button>
             <a href={hrefFor({ view: "overview" })} className="ghost-btn">
               总览
@@ -371,82 +357,57 @@ export function Detail({
             <div className="topbar-btn-group">
               <a
                 href={hrefFor({ view: "detail", num: prev })}
-                className="ghost-btn"
+                className="ghost-btn icon-only"
+                aria-label={`上一讲：${prevItem?.title ?? ""}`}
                 title={`上一讲：#${padNum(prev)} ${prevItem?.title ?? ""} (←)`}
                 onMouseEnter={() => preloadPage(prev)}
                 onFocus={() => preloadPage(prev)}
               >
-                ← 上一讲
+                ‹
               </a>
               <a
                 href={hrefFor({ view: "detail", num: next })}
-                className="ghost-btn"
+                className="ghost-btn icon-only"
+                aria-label={`下一讲：${nextItem?.title ?? ""}`}
                 title={`下一讲：#${padNum(next)} ${nextItem?.title ?? ""} (→)`}
                 onMouseEnter={() => preloadPage(next)}
                 onFocus={() => preloadPage(next)}
               >
-                下一讲 →
+                ›
               </a>
             </div>
+            <div className="detail-topbar-title">
+              <span className="topbar-num">#{padNum(item.num)}</span>
+              <strong>{item.title}</strong>
+            </div>
+          </div>
+
+          <div className="detail-topbar-tools">
             <button
               type="button"
-              className={`ghost-btn notes-jump-btn${notesOpen ? " is-active" : ""}`}
-              title="查看原理与应用场景 (N)"
+              className={`ghost-btn${notesOpen ? " is-active-tool" : ""}`}
+              title="原理与应用笔记 (N)"
               onClick={openAndScrollToNotes}
             >
-              原理与要点
+              笔记
             </button>
-          </div>
-
-          <div className="detail-topbar-right">
-            <div className="detail-topbar-title">
-              <span className="num-badge">#{padNum(item.num)}</span>
-              <strong>{item.title}</strong>
-              <span className="cat-pill" style={{ color: tone, borderColor: tone }}>
-                {item.category}
-              </span>
-            </div>
-
-            <div className="detail-topbar-tools">
-              <button
-                type="button"
-                className="ghost-btn desktop-only"
-                title={
-                  workbenchMode === "split"
-                    ? "当前：左三维视口 + 右参数与指标双栏工作台（点击切换为单栏宽屏）"
-                    : "当前：单栏宽屏纵向布局（点击切换为双栏工作台）"
-                }
-                onClick={onToggleWorkbench}
-              >
-                {workbenchMode === "split" ? "◫ 双栏台" : "▭ 宽屏栏"}
-              </button>
-              <button
-                type="button"
-                className="ghost-btn"
-                title={themeMode === "dark" ? "切换浅色蓝图主题" : "切换深色 CAD 工作站主题"}
-                onClick={onToggleTheme}
-              >
-                {themeMode === "dark" ? "☀ 浅色" : "☾ 深色"}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="chip-row mobile-cats mobile-only" role="group" aria-label="类别快捷筛选">
-          {CATEGORIES.map((name) => (
             <button
-              key={name}
               type="button"
-              aria-pressed={category === name}
-              className={`chip${category === name ? " is-active" : ""}`}
-              onClick={() => {
-                setCategory(name);
-                onDrawer(true);
-              }}
+              className="ghost-btn desktop-only"
+              title={workbenchMode === "split" ? "切换为单栏宽屏" : "切换为双栏工作台"}
+              onClick={onToggleWorkbench}
             >
-              {name}
+              {workbenchMode === "split" ? "◫ 双栏" : "▭ 单栏"}
             </button>
-          ))}
+            <button
+              type="button"
+              className="ghost-btn"
+              title={themeMode === "dark" ? "切换浅色主题" : "切换深色主题"}
+              onClick={onToggleTheme}
+            >
+              {themeMode === "dark" ? "☀ 浅色" : "☾ 深色"}
+            </button>
+          </div>
         </div>
 
         <div className="stage">
@@ -463,26 +424,27 @@ export function Detail({
           </ErrorBoundary>
         </div>
 
-        <section ref={notesRef} className={`notes-panel${notesOpen ? " is-open" : ""}`}>
-          <h2 className="notes-heading">
-            <button
-              type="button"
-              className="notes-toggle"
-              aria-expanded={notesOpen}
-              onClick={() => setNotesOpen((open) => !open)}
-            >
-              <span>📘 #{padNum(item.num)} {item.title} · 工作原理与工程应用笔记</span>
-              <span className="notes-toggle-hint">{notesOpen ? "收起 ▲" : "展开 ▼"}</span>
-            </button>
-          </h2>
-          {notesOpen ? (
+        {notesOpen ? (
+          <section ref={notesRef} className="notes-panel is-open">
+            <div className="notes-head">
+              <strong>
+                #{padNum(item.num)} {item.title} · 原理与应用笔记
+              </strong>
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => setNotesOpen(false)}
+              >
+                收起
+              </button>
+            </div>
             <div className="notes-body">
               <div className="notes-block">
                 <h3>工作原理</h3>
                 <p>{item.principle}</p>
               </div>
               <div className="notes-block">
-                <h3>核心特点与设计要点</h3>
+                <h3>核心要点</h3>
                 <ul>
                   {item.highlights.map((line) => (
                     <li key={line}>{line}</li>
@@ -490,7 +452,7 @@ export function Detail({
                 </ul>
               </div>
               <div className="notes-block">
-                <h3>典型应用场景</h3>
+                <h3>典型应用</h3>
                 <div className="app-tags">
                   {item.applications.map((tag) => (
                     <span key={tag} className="app-tag">
@@ -500,33 +462,25 @@ export function Detail({
                 </div>
               </div>
             </div>
-          ) : null}
-        </section>
+          </section>
+        ) : null}
 
         <nav className="detail-footer-nav" aria-label="上一讲与下一讲">
           <a
             href={hrefFor({ view: "detail", num: prev })}
             className="detail-footer-link"
-            title={`上一讲：#${padNum(prev)} ${prevItem?.title ?? ""}`}
             onMouseEnter={() => preloadPage(prev)}
             onFocus={() => preloadPage(prev)}
           >
-            <span className="detail-footer-dir">← 上一讲</span>
-            <strong className="detail-footer-title">
-              #{padNum(prev)} {prevItem?.title ?? ""}
-            </strong>
+            <span>← #{padNum(prev)} {prevItem?.title ?? ""}</span>
           </a>
           <a
             href={hrefFor({ view: "detail", num: next })}
             className="detail-footer-link is-next"
-            title={`下一讲：#${padNum(next)} ${nextItem?.title ?? ""}`}
             onMouseEnter={() => preloadPage(next)}
             onFocus={() => preloadPage(next)}
           >
-            <span className="detail-footer-dir">下一讲 →</span>
-            <strong className="detail-footer-title">
-              #{padNum(next)} {nextItem?.title ?? ""}
-            </strong>
+            <span>#{padNum(next)} {nextItem?.title ?? ""} →</span>
           </a>
         </nav>
       </div>

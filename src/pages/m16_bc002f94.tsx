@@ -964,12 +964,12 @@ export default function App() {
                 { value: "side", label: "侧视视角" },
               ]}
             />
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <Toggle label="外圈半剖" value={cutaway} onChange={setCutaway} />
-              <Toggle label="端面防尘盖" value={dustShield} onChange={setDustShield} />
-              <Toggle label="受力分布" value={showForces} onChange={setShowForces} />
-              <Toggle label="3D 标注" value={showLabels} onChange={setShowLabels} />
-              <Toggle label="纯净模式" value={pureMode} onChange={setPureMode} />
+              <Toggle label="防尘盖" value={dustShield} onChange={setDustShield} />
+              <Toggle label="受力" value={showForces} onChange={setShowForces} />
+              <Toggle label="标注" value={showLabels} onChange={setShowLabels} />
+              <Toggle label="纯净" value={pureMode} onChange={setPureMode} />
             </div>
           </div>
 
@@ -994,13 +994,13 @@ export default function App() {
       </Section>
 
       <Section heading="运转模式与工况参数调节">
-        <div style={{ marginBottom: 14 }}>
+        <div style={{ marginBottom: 10 }}>
           <Segmented<DriveMode>
             value={driveMode}
             onChange={setDriveMode}
             options={[
-              { value: "inner", label: "外圈固定 · 内圈旋转（常见电机/主轴）" },
-              { value: "outer", label: "内圈固定 · 外圈旋转（常见滑轮/轮毂）" },
+              { value: "inner", label: "内圈旋转（外圈固定）" },
+              { value: "outer", label: "外圈旋转（内圈固定）" },
             ]}
           />
         </div>
@@ -1026,10 +1026,7 @@ export default function App() {
         </Grid>
       </Section>
 
-      <Section heading="纯滚动运动学与承载寿命计算">
-        <Text>
-          在无打滑纯滚动条件下，钢球中心公转速度即保持架转速 ωc，始终慢于主动圈转速（内圈转时约 0.39 倍，外圈转时约 0.61 倍）；钢球自身则以更高转速纯滚动自转。
-        </Text>
+      <Section heading="纯滚动运动学与承载寿命">
         <Metrics
           metrics={[
             { value: `${engineering.cageRpm.toFixed(1)} rpm`, label: "保持架公转转速 nc", detail: `传动比 nc/n = ${engineering.cageRatio.toFixed(3)}` },

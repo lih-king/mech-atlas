@@ -951,16 +951,16 @@ export default function App() {
           />
         </div>
 
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-          <Toggle label="一键纯净动态视角" value={pureMode} onChange={setPureMode} />
-          <Toggle label="高亮正 z₁ 边形轮廓" value={showPolygonGuide} onChange={setShowPolygonGuide} disabled={pureMode} />
-          <Toggle label="显示紧边/松边标注" value={showLabels} onChange={setShowLabels} disabled={pureMode} />
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+          <Toggle label="纯净视角" value={pureMode} onChange={setPureMode} />
+          <Toggle label="正 z₁ 边形" value={showPolygonGuide} onChange={setShowPolygonGuide} disabled={pureMode} />
+          <Toggle label="紧/松边标注" value={showLabels} onChange={setShowLabels} disabled={pureMode} />
         </div>
 
         <div
           style={{
             width: "100%",
-            height: 124,
+            height: 112,
             borderRadius: 12,
             overflow: "hidden",
             border: `1px solid ${theme.border.default}`,
@@ -974,7 +974,7 @@ export default function App() {
         <Grid columns={2} plain>
           <div style={sliderRowStyle}>
             <div style={sliderHeaderStyle}>
-              <span>主动小链轮齿数 z₁（调小可放大多边形效应！）</span>
+              <span>小链轮齿数 z₁</span>
               <span style={valueMonoStyle}>{z1} 齿</span>
             </div>
             <input

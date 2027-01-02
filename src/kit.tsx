@@ -250,9 +250,47 @@ function flattenRenderableChildren(children: ReactNode): ReactNode[] {
   return out;
 }
 
+function getSectionHeading(node: ReactNode): string {
+  if (!React.isValidElement<{ heading?: ReactNode }>(node)) return "";
+  const h = node.props.heading;
+  return typeof h === "string" ? h : "";
+}
+
+type InspectorTab = {
+  id: string;
+  label: string;
+  nodes: ReactNode[];
+};
+
+function buildInspectorTabs(rest: ReactNode[]): InspectorTab[] {
+  if (rest.length <= 2) {
+    return [{ id: "main", label: "参数与数据", nodes: rest }];
+  }
+  const primaryNodes = rest.slice(0, 2);
+  if (rest.length === 3) {
+    const h2 = getSectionHeading(rest[2]);
+    const tab2Label = /曲线|分布|效率|对比|结构/.test(h2) ? "曲线与参考" : "原理与公式";
+    return [
+      { id: "main", label: "调节与数据", nodes: primaryNodes },
+      { id: "ref", label: tab2Label, nodes: [rest[2]] },
+    ];
+  }
+  const h2 = getSectionHeading(rest[2]);
+  const tab2Label = /校验|装配/.test(h2)
+    ? "装配校验"
+    : /曲线|简图|图/.test(h2)
+      ? "曲线分析"
+      : "分析与图表";
+  return [
+    { id: "main", label: "调节与数据", nodes: primaryNodes },
+    { id: "analysis", label: tab2Label, nodes: [rest[2]] },
+    { id: "ref", label: "原理与公式", nodes: rest.slice(3) },
+  ];
+}
+
 export function Page({
   title,
-  summary,
+  summary: _summary,
   children,
   width,
   lang,
@@ -266,12 +304,44 @@ export function Page({
   const workbench = useWorkbenchMode();
   const items = flattenRenderableChildren(children);
   const primary = items[0] ?? null;
-  const rest = items.slice(1).filter((node, idx) => {
-    // Drop leading <Divider /> at top of inspector column
-    if (idx === 0 && React.isValidElement(node) && node.type === Divider) return false;
+  const rest = items.slice(1).filter((node) => {
+    if (React.isValidElement(node) && node.type === Divider) return false;
     return true;
   });
+
+  const tabs = React.useMemo(() => buildInspectorTabs(rest), [rest]);
+  const [activeTab, setActiveTab] = React.useState(0);
+
+  React.useEffect(() => {
+    setActiveTab(0);
+  }, [title]);
+
+  const safeTab = activeTab < tabs.length ? activeTab : 0;
   const canSplit = workbench === "split" && primary !== null && rest.length > 0;
+  const showTabs = tabs.length > 1;
+
+  const inspectorPanel =
+    rest.length > 0 ? (
+      <div className="gk-inspector-shell">
+        {showTabs ? (
+          <div className="gk-inspector-tabs" role="tablist" aria-label="实验台信息面板">
+            {tabs.map((tab, idx) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={idx === safeTab}
+                className={`gk-inspector-tab${idx === safeTab ? " is-active" : ""}`}
+                onClick={() => setActiveTab(idx)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="gk-inspector-body">{tabs[safeTab]?.nodes}</div>
+      </div>
+    ) : null;
 
   return (
     <article
@@ -279,19 +349,16 @@ export function Page({
       lang={lang}
     >
       {title ? <h1 className="sr-only">{title}</h1> : null}
-      {summary ? (
-        <div className="gk-page-lead">
-          <span className="gk-page-lead-dot" aria-hidden="true" />
-          <p className="gk-page-summary">{summary}</p>
-        </div>
-      ) : null}
       {canSplit ? (
         <div className="gk-workbench">
           <div className="gk-workbench-stage">{primary}</div>
-          <div className="gk-workbench-inspector">{rest}</div>
+          <div className="gk-workbench-inspector">{inspectorPanel}</div>
         </div>
       ) : (
-        <div className="gk-page-body">{items}</div>
+        <div className="gk-page-body">
+          {primary ? <div className="gk-stage-single">{primary}</div> : null}
+          {inspectorPanel}
+        </div>
       )}
     </article>
   );
