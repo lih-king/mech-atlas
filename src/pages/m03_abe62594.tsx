@@ -13,7 +13,6 @@ import {
   Text,
   Toggle,
   drawStudioBackdrop,
-  fillAndSealFace,
   useCanvasResize,
   useCanvasWheel,
   useEffect,
@@ -25,6 +24,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface Point2D {
   x: number;
@@ -831,24 +831,16 @@ export default function App() {
     };
 
     // 绘制单个独立刚体部件的面片组（内部按深度排序，不同 Z 层绝不混排，彻底零穿模）
+    const sceneZPolys: ZPoly[] = [];
     const drawSolidFaces = (faces: Face3D[]) => {
-      const items = faces
-        .map((face) => {
-          const projPts = face.pts.map(project);
-          let depthSum = 0;
-          for (const p of projPts) depthSum += p.depth;
-          const avgDepth = depthSum / projPts.length;
-          const a = projPts[0];
-          const b = projPts[1];
-          const c = projPts[2];
-          const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-          return { face, projPts, avgDepth, visible: cross <= 0.4 };
-        })
-        .filter((it) => it.visible)
-        .sort((a, b) => a.avgDepth - b.avgDepth);
+      for (const face of faces) {
+        const projPts = face.pts.map(project);
+        const a = projPts[0];
+        const b = projPts[1];
+        const c = projPts[2];
+        const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (cross > 0.4) continue;
 
-      for (const item of items) {
-        const { face, projPts } = item;
         const nDotL = Math.max(
           0,
           face.normal.x * lightDir.x + face.normal.y * lightDir.y + face.normal.z * lightDir.z,
@@ -860,15 +852,15 @@ export default function App() {
 
         const r = clamp(Math.round(face.baseColor[0] * shade + spec), 0, 255);
         const g = clamp(Math.round(face.baseColor[1] * shade + spec), 0, 255);
-        const b = clamp(Math.round(face.baseColor[2] * shade + spec), 0, 255);
+        const bCol = clamp(Math.round(face.baseColor[2] * shade + spec), 0, 255);
 
-        ctx.beginPath();
-        projPts.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
+        sceneZPolys.push({
+          pts: projPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: `rgb(${r}, ${g}, ${bCol})`,
+          alpha: face.alpha ?? 1,
+          stroke: face.strokeColor,
+          lineWidth: 0.75,
         });
-        ctx.closePath();
-        fillAndSealFace(ctx, `rgb(${r}, ${g}, ${b})`, face.strokeColor, 0.75, face.alpha ?? 1);
       }
     };
 
@@ -956,42 +948,30 @@ export default function App() {
         const s1: Point2D = { x: p1.x + ux * inset, y: p1.y + uy * inset };
         const s2: Point2D = { x: p2.x - ux * inset, y: p2.y - uy * inset };
         const slotPts = buildCapsuleContour(s1, s2, radius * 0.42, 8).map((pt) =>
-          project({ x: pt.x, y: pt.y, z: z1 + 0.08 }),
+          project({ x: pt.x, y: pt.y, z: z1 + 0.14 }),
         );
         const slotRgb = mixRgb(baseRgb, [15, 23, 42], 0.36);
-        ctx.save();
-        ctx.beginPath();
-        slotPts.forEach((pt, i) => {
-          if (i === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
+        sceneZPolys.push({
+          pts: slotPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: `rgb(${slotRgb[0]}, ${slotRgb[1]}, ${slotRgb[2]})`,
+          stroke: isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.22)",
+          lineWidth: 0.9,
+          zBias: 0.001,
         });
-        ctx.closePath();
-        ctx.fillStyle = `rgb(${slotRgb[0]}, ${slotRgb[1]}, ${slotRgb[2]})`;
-        ctx.fill();
-        ctx.strokeStyle = isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.22)";
-        ctx.lineWidth = 0.9;
-        ctx.stroke();
-        ctx.restore();
       }
 
       // 两端青铜耐磨轴套环（贴合在杆顶面）
       for (const endPt of [p1, p2]) {
         const ringPts = buildCircleContour(endPt.x, endPt.y, radius * 0.72, 16).map((pt) =>
-          project({ x: pt.x, y: pt.y, z: z1 + 0.12 }),
+          project({ x: pt.x, y: pt.y, z: z1 + 0.2 }),
         );
-        ctx.save();
-        ctx.beginPath();
-        ringPts.forEach((pt, i) => {
-          if (i === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
+        sceneZPolys.push({
+          pts: ringPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: "rgb(212, 162, 76)",
+          stroke: "rgba(15, 23, 42, 0.35)",
+          lineWidth: 0.8,
+          zBias: 0.0014,
         });
-        ctx.closePath();
-        ctx.fillStyle = "rgba(212, 162, 76, 0.9)";
-        ctx.fill();
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.35)";
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-        ctx.restore();
       }
     };
 
@@ -1074,15 +1054,13 @@ export default function App() {
       // 导轨顶面 T 型槽暗线
       if (L4 > 46) {
         const slot = buildCapsuleContour({ x: 18, y: 0 }, { x: L4 - 18, y: 0 }, 3.2, 6).map((pt) =>
-          project({ x: pt.x, y: pt.y, z: 1.1 }),
+          project({ x: pt.x, y: pt.y, z: 1.15 }),
         );
-        ctx.save();
-        ctx.beginPath();
-        slot.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-        ctx.closePath();
-        ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.72)" : "rgba(51, 65, 85, 0.35)";
-        ctx.fill();
-        ctx.restore();
+        sceneZPolys.push({
+          pts: slot.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: isDark ? "rgba(15, 23, 42, 0.72)" : "rgba(51, 65, 85, 0.35)",
+          zBias: 0.001,
+        });
       }
     }
 
@@ -1196,6 +1174,9 @@ export default function App() {
       drawCylinderSolid(currentPose.D.x, currentPose.D.y, 4.4, 44, 47.4, 16, rgbSteel, 0.6, 0.82);
       drawCylinderSolid(currentPose.D.x, currentPose.D.y, 2.4, 47.4, 48.5, 6, rgbBronze, 0.2, 0.85);
     }
+
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化全场景实体（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, sceneZPolys, { largerZCloser: true, camDist });
 
     // ==================== LAYER 6: 浮空工程标注层（轨迹 / 极位 θ / 传动角 γ / 标签） ====================
     if (showTraces && analysis.canClose && couplerTrace.length > 2) {

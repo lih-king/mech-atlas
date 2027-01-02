@@ -14,7 +14,6 @@ import {
   Text,
   Toggle,
   drawStudioBackdrop,
-  fillAndSealFace,
   useCanvasResize,
   useCanvasWheel,
   useEffect,
@@ -26,6 +25,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface Point2D {
   x: number;
@@ -752,24 +752,16 @@ export default function App() {
       z: lightRaw.z / lightLen,
     };
 
+    const sceneZPolys: ZPoly[] = [];
     const drawSolidFaces = (faces: Face3D[]) => {
-      const items = faces
-        .map((face) => {
-          const projPts = face.pts.map(project);
-          let depthSum = 0;
-          for (const p of projPts) depthSum += p.depth;
-          const avgDepth = depthSum / projPts.length;
-          const a = projPts[0];
-          const b = projPts[1];
-          const c = projPts[2];
-          const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-          return { face, projPts, avgDepth, visible: cross <= 0.4 };
-        })
-        .filter((it) => it.visible)
-        .sort((a, b) => a.avgDepth - b.avgDepth);
+      for (const face of faces) {
+        const projPts = face.pts.map(project);
+        const a = projPts[0];
+        const b = projPts[1];
+        const c = projPts[2];
+        const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (cross > 0.4) continue;
 
-      for (const item of items) {
-        const { face, projPts } = item;
         const nDotL = Math.max(
           0,
           face.normal.x * lightDir.x + face.normal.y * lightDir.y + face.normal.z * lightDir.z,
@@ -783,13 +775,13 @@ export default function App() {
         const cg = clamp(Math.round(face.baseColor[1] * shade + spec), 0, 255);
         const cb = clamp(Math.round(face.baseColor[2] * shade + spec), 0, 255);
 
-        ctx.beginPath();
-        projPts.forEach((pt, idx) => {
-          if (idx === 0) ctx.moveTo(pt.x, pt.y);
-          else ctx.lineTo(pt.x, pt.y);
+        sceneZPolys.push({
+          pts: projPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: `rgb(${cr}, ${cg}, ${cb})`,
+          alpha: face.alpha ?? 1,
+          stroke: face.strokeColor,
+          lineWidth: 0.75,
         });
-        ctx.closePath();
-        fillAndSealFace(ctx, `rgb(${cr}, ${cg}, ${cb})`, face.strokeColor, 0.75, face.alpha ?? 1);
       }
     };
 
@@ -902,18 +894,16 @@ export default function App() {
     // 曲轴主座底板
     drawBoxSolid(0, 0, 38, 34, -8, 0, rgbBed, 1.4, 0.28);
 
-    // 导轨底面润滑槽纹
+    // 导轨底面润滑槽纹（纳入 Z-Buffer）
     {
       const groove = buildBoxContour(railCx, e, Math.max(20, railLen - 14), 22).map((pt) =>
-        project({ x: pt.x, y: pt.y, z: 0.1 }),
+        project({ x: pt.x, y: pt.y, z: 0.14 }),
       );
-      ctx.save();
-      ctx.beginPath();
-      groove.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-      ctx.closePath();
-      ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.55)" : "rgba(71, 85, 105, 0.22)";
-      ctx.fill();
-      ctx.restore();
+      sceneZPolys.push({
+        pts: groove.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+        fill: isDark ? "rgba(15, 23, 42, 0.55)" : "rgba(71, 85, 105, 0.22)",
+        zBias: 0.001,
+      });
     }
 
     // ==================== LAYER 2: 曲轴轴承座 + 缸筒导轨侧壁 (z: 0 .. 11) ====================
@@ -968,15 +958,13 @@ export default function App() {
       // 活塞顶面 3 道压缩环刻槽（增强内燃机/液压活塞立体感）
       for (const rx of [-11, -7, 11]) {
         const ringPts = buildBoxContour(cx + rx, cy, 1.8, 19.2).map((pt) =>
-          project({ x: pt.x, y: pt.y, z: 21.1 }),
+          project({ x: pt.x, y: pt.y, z: 21.15 }),
         );
-        ctx.save();
-        ctx.beginPath();
-        ringPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-        ctx.closePath();
-        ctx.fillStyle = isDark ? "rgba(15, 23, 42, 0.65)" : "rgba(15, 23, 42, 0.28)";
-        ctx.fill();
-        ctx.restore();
+        sceneZPolys.push({
+          pts: ringPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: isDark ? "rgba(15, 23, 42, 0.65)" : "rgba(15, 23, 42, 0.28)",
+          zBias: 0.0012,
+        });
       }
       // 活塞销座凸台 + 青铜止推垫圈 (z: 21..23.5)
       drawCylinderSolid(cx, cy, 7.6, 21, 23.5, 16, rgbBronze, 0.35, 0.72);
@@ -1081,19 +1069,16 @@ export default function App() {
         const s1: Point2D = { x: currentPose.B.x + ux * inset, y: currentPose.B.y + uy * inset };
         const s2: Point2D = { x: currentPose.C.x - ux * inset, y: currentPose.C.y - uy * inset };
         const slotPts = buildCapsuleContour(s1, s2, 3.2, 8).map((pt) =>
-          project({ x: pt.x, y: pt.y, z: 32.6 }),
+          project({ x: pt.x, y: pt.y, z: 32.65 }),
         );
         const slotCol = mixRgb(rgbRod, [15, 23, 42], 0.38);
-        ctx.save();
-        ctx.beginPath();
-        slotPts.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-        ctx.closePath();
-        ctx.fillStyle = `rgb(${slotCol[0]}, ${slotCol[1]}, ${slotCol[2]})`;
-        ctx.fill();
-        ctx.strokeStyle = isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.22)";
-        ctx.lineWidth = 0.85;
-        ctx.stroke();
-        ctx.restore();
+        sceneZPolys.push({
+          pts: slotPts.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+          fill: `rgb(${slotCol[0]}, ${slotCol[1]}, ${slotCol[2]})`,
+          stroke: isDark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.22)",
+          lineWidth: 0.85,
+          zBias: 0.0012,
+        });
       }
 
       // ==================== LAYER 5: B/C 钢制销轴顶帽与 M 描笔 ====================
@@ -1105,6 +1090,9 @@ export default function App() {
         drawCylinderSolid(currentPose.M.x, currentPose.M.y, 3.0, 32.5, 35.6, 12, rgbBronze, 0.35, 0.8);
       }
     }
+
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化全场景实体（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, sceneZPolys, { largerZCloser: true, camDist });
 
     // ==================== LAYER 6: 浮空 3D 工程标注层 ====================
     if (showTraces && analysis.valid && conrodTrace.length > 2) {

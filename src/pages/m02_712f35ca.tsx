@@ -15,7 +15,6 @@ import {
   Toggle,
   drawStudioBackdrop,
   drawStudioCallout,
-  fillAndSealFace,
   shadeStudioMetal,
   useEffect,
   useMemo,
@@ -27,6 +26,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface GearMetrics {
   z: number;
@@ -848,21 +848,22 @@ export default function App() {
       pushGear3D(-sys.g1.r, sys.g1, prof1, theta1, steelColor, steelHub);
       pushGear3D(sys.g2.r, sys.g2, prof2, theta2, bronzeColor, bronzeHub);
 
-      // 画家算法按视空间深度由远到近绘制所有 3D 面片（带亚像素封边）
-      faces.sort((a, b) => a.depth - b.depth);
-
-      for (let i = 0; i < faces.length; i += 1) {
-        const f = faces[i];
-        ctx.beginPath();
-        for (let j = 0; j < f.pts.length; j += 1) {
-          const pr = project(f.pts[j]);
-          if (j === 0) ctx.moveTo(pr.sx, pr.sy);
-          else ctx.lineTo(pr.sx, pr.sy);
-        }
-        ctx.closePath();
+      // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+      const zPolys: ZPoly[] = faces.map((f) => {
         const isTranslucent = f.fill.startsWith("rgba");
-        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 1, isTranslucent ? 0.94 : 1);
-      }
+        return {
+          pts: f.pts.map((pt) => {
+            const pr = project(pt);
+            return { x: pr.sx, y: pr.sy, z: pt.z };
+          }),
+          fill: f.fill,
+          alpha: isTranslucent ? 0.94 : 1,
+          stroke: f.stroke,
+          lineWidth: f.lineWidth,
+          zBias: isTranslucent ? 0.0015 : 0,
+        };
+      });
+      renderPolysZBuffer(ctx, W, H, dpr, zPolys, { largerZCloser: true, camDist });
 
       // 3D 空间特征圆叠层（绘于靠相机一侧端面）
       const overlayZ = rotNormal(0, 0, 1).z >= 0 ? halfB + 0.4 : -halfB - 0.4;

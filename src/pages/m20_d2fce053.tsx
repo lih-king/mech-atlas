@@ -21,7 +21,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
-import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
+import { drawStudioBackdrop, renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -36,7 +36,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -117,8 +117,7 @@ export default function OldhamCouplingLab() {
 
   useCanvasWheel(canvas3DRef, (e) => {
     e.preventDefault();
-    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode, 0.62, 2.8);
   });
 
   // 3D 阻尼相机 + 爆炸视图平滑插值
@@ -268,7 +267,7 @@ export default function OldhamCouplingLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(160, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -311,10 +310,10 @@ export default function OldhamCouplingLab() {
       const pd = project(d);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: computeShade(a, b, c, base),
@@ -356,14 +355,14 @@ export default function OldhamCouplingLab() {
       for (const p of pL) dL += p.depth;
       for (const p of pR) dR += p.depth;
       faces.push({
-        pts: pL.map((p) => ({ x: p.x, y: p.y })),
+        pts: pL.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dL / pL.length,
         fill: computeShade(left[0], left[1], left[2], faceBase),
         stroke: edgeStroke,
         lineWidth: 0.85,
       });
       faces.push({
-        pts: pR.map((p) => ({ x: p.x, y: p.y })),
+        pts: pR.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dR / pR.length,
         fill: computeShade(right[0], right[2], right[1], faceBase),
         stroke: edgeStroke,
@@ -510,17 +509,8 @@ export default function OldhamCouplingLab() {
     pushCylinderX(y2, 0, 14, 56 + ex, 76 + ex, 18, frameBase, frameBase, edgeColor);
     pushBoxWorld(56 + ex, 76 + ex, floorY, y2 - 12, -14, 14, frameBase, edgeColor);
 
-    // 深度排序绘制
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.7);
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // ===== 3D 中心轨迹圆（直径 e，2ω 转速）与关键标注 =====
     if (showLabels && !pureMode) {

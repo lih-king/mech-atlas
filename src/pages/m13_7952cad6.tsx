@@ -12,7 +12,6 @@ import {
   Text,
   Toggle,
   drawStudioBackdrop,
-  fillAndSealFace,
   shadeStudioMetal,
   useEffect,
   useMemo,
@@ -24,6 +23,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -673,19 +673,17 @@ export default function App() {
         pushDoubleSidedQuad([inEndC, in1[i], in1[next], inEndC], pinionRgb, 0.28);
       }
 
-      // 画家算法由远到近绘制所有 3D 面片（带亚像素封边）
-      faces.sort((a, b) => a.depth - b.depth);
-      for (let i = 0; i < faces.length; i += 1) {
-        const f = faces[i];
-        ctx.beginPath();
-        for (let j = 0; j < f.pts.length; j += 1) {
-          const pr = project(f.pts[j]);
-          if (j === 0) ctx.moveTo(pr.sx, pr.sy);
-          else ctx.lineTo(pr.sx, pr.sy);
-        }
-        ctx.closePath();
-        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.7);
-      }
+      // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+      const zPolys: ZPoly[] = faces.map((f) => ({
+        pts: f.pts.map((pt) => {
+          const pr = project(pt);
+          return { x: pr.sx, y: pr.sy, z: pt.z };
+        }),
+        fill: f.fill,
+        stroke: f.stroke,
+        lineWidth: f.lineWidth,
+      }));
+      renderPolysZBuffer(ctx, W, H, dpr, zPolys, { largerZCloser: true, camDist });
 
       // ---------- 6. 可开关 3D 标注（一键纯净视角下全部隐藏） ----------
       if (!pureMode && showLabels) {

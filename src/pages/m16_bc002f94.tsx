@@ -12,7 +12,6 @@ import {
   Table,
   Text,
   Toggle,
-  fillAndSealFace,
   shadeStudioMetal,
   useCallback,
   useEffect,
@@ -24,6 +23,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
+import { pushSphereZPolys, renderPolysZBuffer, smoothWheelZoom, type RGBTuple, type ZPoly } from "../render3d";
 
 // ============================================================================
 // 深沟球滚动轴承 (Deep-Groove Ball Bearing) 3D 实体化交互实验台 (v2 实体封闭建模 + UI 升级)
@@ -47,7 +47,7 @@ interface Projected {
 
 interface Face3D {
   kind: "face";
-  pts: { sx: number; sy: number }[];
+  pts: Projected[];
   depth: number;
   fill: string;
   stroke?: string;
@@ -57,9 +57,10 @@ interface Face3D {
 
 interface Ball3D {
   kind: "ball";
-  sx: number;
-  sy: number;
-  r: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  rWorld: number;
   depth: number;
   loadRatio: number;
   spinAngle: number;
@@ -296,7 +297,7 @@ export default function App() {
       const pts = Array.from(d.pointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       if (d.lastPinchDist > 0) {
-        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.6, 2.2);
+        camRef.current.targetZoom = clamp(camRef.current.targetZoom * (dist / d.lastPinchDist), 0.6, 2.8);
       }
       d.lastPinchDist = dist;
       return;
@@ -322,10 +323,9 @@ export default function App() {
     if (d.pointers.size < 2) d.lastPinchDist = 0;
   }, []);
 
-  const handleWheel = useCallback((e: { deltaY: number; preventDefault: () => void }) => {
+  const handleWheel = useCallback((e: { deltaY: number; deltaMode?: number; preventDefault: () => void }) => {
     e.preventDefault();
-    const factor = e.deltaY > 0 ? 0.92 : 1.08;
-    camRef.current.targetZoom = clamp(camRef.current.targetZoom * factor, 0.6, 2.2);
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode ?? 0, 0.6, 2.8);
   }, []);
 
   useCanvasWheel(canvasRef, handleWheel);
@@ -519,10 +519,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: outB[i].sx, sy: outB[i].sy },
-                { sx: outF[i].sx, sy: outF[i].sy },
-                { sx: outF[i + 1].sx, sy: outF[i + 1].sy },
-                { sx: outB[i + 1].sx, sy: outB[i + 1].sy },
+                outB[i],
+                outF[i],
+                outF[i + 1],
+                outB[i + 1],
               ],
               depth: (outB[i].depth + outF[i].depth + outF[i + 1].depth + outB[i + 1].depth) * 0.25,
               fill: shadeColor(faceRgb, tnOut.x, tnOut.y, tnOut.z, spec),
@@ -535,10 +535,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: inB[i].sx, sy: inB[i].sy },
-                { sx: inB[i + 1].sx, sy: inB[i + 1].sy },
-                { sx: inF[i + 1].sx, sy: inF[i + 1].sy },
-                { sx: inF[i].sx, sy: inF[i].sy },
+                inB[i],
+                inB[i + 1],
+                inF[i + 1],
+                inF[i],
               ],
               depth: (inB[i].depth + inB[i + 1].depth + inF[i + 1].depth + inF[i].depth) * 0.25,
               fill: shadeColor([faceRgb[0] * 0.82, faceRgb[1] * 0.84, faceRgb[2] * 0.88], tnIn.x, tnIn.y, tnIn.z, spec * 0.65),
@@ -550,10 +550,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: inF[i].sx, sy: inF[i].sy },
-                { sx: outF[i].sx, sy: outF[i].sy },
-                { sx: outF[i + 1].sx, sy: outF[i + 1].sy },
-                { sx: inF[i + 1].sx, sy: inF[i + 1].sy },
+                inF[i],
+                outF[i],
+                outF[i + 1],
+                inF[i + 1],
               ],
               depth: (inF[i].depth + outF[i].depth + outF[i + 1].depth + inF[i + 1].depth) * 0.25,
               fill: shadeColor(faceRgb, nFront.x, nFront.y, nFront.z, spec * 0.8),
@@ -566,10 +566,10 @@ export default function App() {
             items.push({
               kind: "face",
               pts: [
-                { sx: inB[i].sx, sy: inB[i].sy },
-                { sx: inB[i + 1].sx, sy: inB[i + 1].sy },
-                { sx: outB[i + 1].sx, sy: outB[i + 1].sy },
-                { sx: outB[i].sx, sy: outB[i].sy },
+                inB[i],
+                inB[i + 1],
+                outB[i + 1],
+                outB[i],
               ],
               depth: (inB[i].depth + inB[i + 1].depth + outB[i + 1].depth + outB[i].depth) * 0.25,
               fill: shadeColor(faceRgb, nBack.x, nBack.y, nBack.z, spec * 0.8),
@@ -583,10 +583,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: inB[0].sx, sy: inB[0].sy },
-              { sx: outB[0].sx, sy: outB[0].sy },
-              { sx: outF[0].sx, sy: outF[0].sy },
-              { sx: inF[0].sx, sy: inF[0].sy },
+              inB[0],
+              outB[0],
+              outF[0],
+              inF[0],
             ],
             depth: (inB[0].depth + outB[0].depth + outF[0].depth + inF[0].depth) * 0.25,
             fill: shadeColor(cutRgb, nS.x, nS.y, nS.z, 0.35),
@@ -598,10 +598,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: inB[segs].sx, sy: inB[segs].sy },
-              { sx: inF[segs].sx, sy: inF[segs].sy },
-              { sx: outF[segs].sx, sy: outF[segs].sy },
-              { sx: outB[segs].sx, sy: outB[segs].sy },
+              inB[segs],
+              inF[segs],
+              outF[segs],
+              outB[segs],
             ],
             depth: (inB[segs].depth + inF[segs].depth + outF[segs].depth + outB[segs].depth) * 0.25,
             fill: shadeColor(cutRgb, nE.x, nE.y, nE.z, 0.35),
@@ -623,7 +623,7 @@ export default function App() {
       const cageSegs = p.Z * 12;
       const cageRIn = rPitch - 4.4;
       const cageROut = rPitch + 4.4;
-      const stripThick = 2.6; // Real extruded 3D metal thickness!
+      const stripThick = 2.2; // Real extruded 3D metal thickness with full ball pocket clearance
       for (const side of [-1, 1]) {
         const fIn: Projected[] = [];
         const fOut: Projected[] = [];
@@ -633,9 +633,9 @@ export default function App() {
         for (let i = 0; i <= cageSegs; i++) {
           const a = animRef.current.cageAngle + (i / cageSegs) * Math.PI * 2;
           const ballPhase = (i / cageSegs) * p.Z * Math.PI * 2;
-          const wave = 0.5 + 0.5 * Math.cos(ballPhase);
-          const zOuterFace = side * (2.6 + wave * 10.6);
-          const zInnerFace = zOuterFace - side * stripThick;
+          const wave = Math.pow(0.5 + 0.5 * Math.cos(ballPhase), 0.6);
+          const zInnerFace = side * (1.8 + wave * 13.0);
+          const zOuterFace = zInnerFace + side * stripThick;
           const ca = Math.cos(a);
           const sa = Math.sin(a);
           fIn.push(project(ca * cageRIn, sa * cageRIn, zOuterFace));
@@ -654,10 +654,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: fIn[i].sx, sy: fIn[i].sy },
-              { sx: fOut[i].sx, sy: fOut[i].sy },
-              { sx: fOut[i + 1].sx, sy: fOut[i + 1].sy },
-              { sx: fIn[i + 1].sx, sy: fIn[i + 1].sy },
+              fIn[i],
+              fOut[i],
+              fOut[i + 1],
+              fIn[i + 1],
             ],
             depth: (fIn[i].depth + fOut[i].depth + fOut[i + 1].depth + fIn[i + 1].depth) * 0.25,
             fill: shadeColor([216, 172, 86], tnSide.x, tnSide.y, tnSide.z, 0.58),
@@ -670,10 +670,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: bOut[i].sx, sy: bOut[i].sy },
-              { sx: fOut[i].sx, sy: fOut[i].sy },
-              { sx: fOut[i + 1].sx, sy: fOut[i + 1].sy },
-              { sx: bOut[i + 1].sx, sy: bOut[i + 1].sy },
+              bOut[i],
+              fOut[i],
+              fOut[i + 1],
+              bOut[i + 1],
             ],
             depth: (bOut[i].depth + fOut[i].depth + fOut[i + 1].depth + bOut[i + 1].depth) * 0.25,
             fill: shadeColor([186, 142, 62], tnRimOut.x, tnRimOut.y, tnRimOut.z, 0.5),
@@ -684,10 +684,10 @@ export default function App() {
           items.push({
             kind: "face",
             pts: [
-              { sx: bIn[i].sx, sy: bIn[i].sy },
-              { sx: bIn[i + 1].sx, sy: bIn[i + 1].sy },
-              { sx: fIn[i + 1].sx, sy: fIn[i + 1].sy },
-              { sx: fIn[i].sx, sy: fIn[i].sy },
+              bIn[i],
+              bIn[i + 1],
+              fIn[i + 1],
+              fIn[i],
             ],
             depth: (bIn[i].depth + bIn[i + 1].depth + fIn[i + 1].depth + fIn[i].depth) * 0.25,
             fill: shadeColor([172, 130, 54], tnRimIn.x, tnRimIn.y, tnRimIn.z, 0.45),
@@ -701,16 +701,16 @@ export default function App() {
         const bx = Math.cos(theta) * rPitch;
         const by = Math.sin(theta) * rPitch;
         const pr = project(bx, by, 0);
-        const screenR = Math.max(4, (rBall * focal) / Math.max(70, pr.depth));
 
         const cosPsi = Math.max(0, -Math.sin(theta));
         const loadRatio = Math.pow(cosPsi, 1.5);
 
         items.push({
           kind: "ball",
-          sx: pr.sx,
-          sy: pr.sy,
-          r: screenR,
+          wx: bx,
+          wy: by,
+          wz: 0,
+          rWorld: rBall,
           depth: pr.depth,
           loadRatio,
           spinAngle: animRef.current.ballSpin,
@@ -743,76 +743,60 @@ export default function App() {
         pushRingZ(-halfB + 1.0, -halfB + 3.4, rInnerOuter + 2.2, rOuterInner + 1.5, 36, [178, 190, 206], [190, 140, 86], 0.75, 0, Math.PI * 2, outerRot, false, "amber", 0.94);
       }
 
-      items.sort((a, b) => b.depth - a.depth);
-
+      const projectZ = (x: number, y: number, z: number) => {
+        const pr = project(x, y, z);
+        return { x: pr.sx, y: pr.sy, z: pr.depth };
+      };
+      const zPolys: ZPoly[] = [];
+      const arrows: Arrow3D[] = [];
       for (const item of items) {
         if (item.kind === "face") {
-          ctx.beginPath();
-          ctx.moveTo(item.pts[0].sx, item.pts[0].sy);
-          for (let i = 1; i < item.pts.length; i++) {
-            ctx.lineTo(item.pts[i].sx, item.pts[i].sy);
-          }
-          ctx.closePath();
-          fillAndSealFace(ctx, item.fill, item.stroke, item.lineWidth ?? 0.8, item.alpha ?? 1);
+          zPolys.push({
+            pts: item.pts.map((pt) => ({ x: pt.sx, y: pt.sy, z: pt.depth })),
+            fill: item.fill,
+            stroke: item.stroke,
+            lineWidth: item.lineWidth,
+            alpha: item.alpha,
+          });
         } else if (item.kind === "ball") {
-          const grad = ctx.createRadialGradient(item.sx - item.r * 0.34, item.sy - item.r * 0.36, item.r * 0.08, item.sx, item.sy, item.r);
+          let ballRgb: RGBTuple = [212, 224, 240];
           if (p.showForces && item.loadRatio > 0.08) {
-            if (item.loadRatio > 0.65) {
-              grad.addColorStop(0, "#fff5f5");
-              grad.addColorStop(0.32, "#fca5a5");
-              grad.addColorStop(0.68, "#ef4444");
-              grad.addColorStop(1, "#7f1d1d");
-            } else if (item.loadRatio > 0.3) {
-              grad.addColorStop(0, "#fffbeb");
-              grad.addColorStop(0.35, "#fdba74");
-              grad.addColorStop(0.72, "#ea580c");
-              grad.addColorStop(1, "#7c2d12");
-            } else {
-              grad.addColorStop(0, "#fefce8");
-              grad.addColorStop(0.38, "#fde047");
-              grad.addColorStop(0.75, "#ca8a04");
-              grad.addColorStop(1, "#713f12");
-            }
-          } else {
-            grad.addColorStop(0, "#ffffff");
-            grad.addColorStop(0.34, "#e2e8f0");
-            grad.addColorStop(0.74, "#64748b");
-            grad.addColorStop(1, "#1e293b");
+            if (item.loadRatio > 0.65) ballRgb = [239, 68, 68];
+            else if (item.loadRatio > 0.3) ballRgb = [244, 114, 38];
+            else ballRgb = [234, 192, 42];
           }
-
-          ctx.beginPath();
-          ctx.arc(item.sx, item.sy, item.r, 0, Math.PI * 2);
-          ctx.fillStyle = grad;
-          ctx.fill();
-          ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
-          ctx.lineWidth = 0.8;
-          ctx.stroke();
-
-          const dotA = item.spinAngle + item.orbitAngle;
-          const dx = Math.cos(dotA) * item.r * 0.52;
-          const dy = -Math.sin(dotA) * item.r * 0.52;
-          ctx.beginPath();
-          ctx.arc(item.sx + dx, item.sy + dy, Math.max(1.4, item.r * 0.17), 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(15, 23, 42, 0.62)";
-          ctx.fill();
-        } else if (item.kind === "arrow") {
-          ctx.strokeStyle = item.color;
-          ctx.lineWidth = item.width;
-          ctx.beginPath();
-          ctx.moveTo(item.x0, item.y0);
-          ctx.lineTo(item.x1, item.y1);
-          ctx.stroke();
-
-          const ang = Math.atan2(item.y1 - item.y0, item.x1 - item.x0);
-          const head = 7.5;
-          ctx.fillStyle = item.color;
-          ctx.beginPath();
-          ctx.moveTo(item.x1, item.y1);
-          ctx.lineTo(item.x1 - Math.cos(ang - 0.45) * head, item.y1 - Math.sin(ang - 0.45) * head);
-          ctx.lineTo(item.x1 - Math.cos(ang + 0.45) * head, item.y1 - Math.sin(ang + 0.45) * head);
-          ctx.closePath();
-          ctx.fill();
+          pushSphereZPolys(zPolys, item.wx, item.wy, item.wz, item.rWorld, ballRgb, projectZ, transformNormal, {
+            latSegs: 10,
+            lonSegs: 16,
+            specBoost: 0.78,
+            yUp: true,
+            spinAngle: item.spinAngle + item.orbitAngle,
+            markerRgb: [28, 38, 56],
+          });
+        } else {
+          arrows.push(item);
         }
+      }
+      renderPolysZBuffer(ctx, cssW, cssH, dpr, zPolys, { largerZCloser: false, camDist });
+
+      arrows.sort((a, b) => b.depth - a.depth);
+      for (const item of arrows) {
+        ctx.strokeStyle = item.color;
+        ctx.lineWidth = item.width;
+        ctx.beginPath();
+        ctx.moveTo(item.x0, item.y0);
+        ctx.lineTo(item.x1, item.y1);
+        ctx.stroke();
+
+        const ang = Math.atan2(item.y1 - item.y0, item.x1 - item.x0);
+        const head = 7.5;
+        ctx.fillStyle = item.color;
+        ctx.beginPath();
+        ctx.moveTo(item.x1, item.y1);
+        ctx.lineTo(item.x1 - Math.cos(ang - 0.45) * head, item.y1 - Math.sin(ang - 0.45) * head);
+        ctx.lineTo(item.x1 - Math.cos(ang + 0.45) * head, item.y1 - Math.sin(ang + 0.45) * head);
+        ctx.closePath();
+        ctx.fill();
       }
 
       if (p.showForces && !p.pureMode) {

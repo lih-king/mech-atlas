@@ -24,7 +24,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
-import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
+import { drawStudioBackdrop, renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 type SlotCount = "3" | "4" | "5" | "6" | "8";
 
@@ -56,7 +56,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -321,8 +321,7 @@ export default function GenevaMechanismLab() {
 
   useCanvasWheel(canvas3DRef, (e) => {
     e.preventDefault();
-    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode, 0.62, 2.8);
   });
 
   // 顺滑 3D 阻尼相机状态（放进 ref 保证 60fps 丝滑无抖动）
@@ -439,7 +438,7 @@ export default function GenevaMechanismLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(160, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -482,10 +481,10 @@ export default function GenevaMechanismLab() {
       const pd = project(d);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: computeShade(a, b, c, base),
@@ -526,14 +525,14 @@ export default function GenevaMechanismLab() {
       for (const p of pFront) dFront += p.depth;
       for (const p of pBack) dBack += p.depth;
       faces.push({
-        pts: pFront.map((p) => ({ x: p.x, y: p.y })),
+        pts: pFront.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dFront / pFront.length,
         fill: computeShade(front[0], front[1], front[2], faceBase),
         stroke: edgeStroke,
         lineWidth: 1.0,
       });
       faces.push({
-        pts: pBack.map((p) => ({ x: p.x, y: p.y })),
+        pts: pBack.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dBack / pBack.length,
         fill: computeShade(back[0], back[2], back[1], faceBase),
         stroke: edgeStroke,
@@ -661,17 +660,8 @@ export default function GenevaMechanismLab() {
     pushCylinderZ(O2x, 0, 12.5, -15, 13, 20, steelBase, steelBase, edgeColor);
     pushCylinderZ(O2x, 0, 7.5, 13, 19, 16, brassBase, brassBase, edgeColor);
 
-    // Painter's Algorithm 深度排序绘制
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // ===== 可开关的 3D 关键部位与参数标注层 =====
     if (showLabels) {

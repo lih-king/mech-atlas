@@ -23,7 +23,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
-import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
+import { drawStudioBackdrop, renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 type JointMode = "single" | "double";
 
@@ -40,7 +40,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -135,8 +135,7 @@ export default function UniversalJointLab() {
 
   useCanvasWheel(canvas3DRef, (e) => {
     e.preventDefault();
-    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    camRef.current.targetZoom = Math.max(0.65, Math.min(1.85, next));
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode, 0.62, 2.8);
   });
 
   const camRef = useRef({
@@ -274,7 +273,7 @@ export default function UniversalJointLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(160, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -317,10 +316,10 @@ export default function UniversalJointLab() {
       const pd = project(d);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: computeShade(a, b, c, base),
@@ -335,7 +334,7 @@ export default function UniversalJointLab() {
       let dSum = 0;
       for (const p of proj) dSum += p.depth;
       faces.push({
-        pts: proj.map((p) => ({ x: p.x, y: p.y })),
+        pts: proj.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dSum / proj.length,
         fill: computeShade(verts[0], verts[1], verts[2], base),
         stroke,
@@ -614,17 +613,8 @@ export default function UniversalJointLab() {
       );
     }
 
-    // Painter's Algorithm 深度排序绘制
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // 可开关 3D 标注层（轴线、轴间夹角 α 扇形、关键部位标签）
     if (showLabels) {

@@ -12,7 +12,6 @@ import {
   Text,
   Toggle,
   drawStudioBackdrop,
-  fillAndSealFace,
   useEffect,
   useMemo,
   useRef,
@@ -24,6 +23,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 interface Vec3 {
   x: number;
@@ -38,7 +38,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -418,8 +418,7 @@ export default function TimingBeltLab() {
 
   useCanvasWheel(canvasRef, (e) => {
     e.preventDefault();
-    const next = camRef.current.targetZoom * (e.deltaY > 0 ? 0.92 : 1.08);
-    camRef.current.targetZoom = Math.max(0.65, Math.min(1.9, next));
+    camRef.current.targetZoom = smoothWheelZoom(camRef.current.targetZoom, e.deltaY, e.deltaMode, 0.62, 2.8);
   });
   const camRef = useRef({
     yaw: -22,
@@ -539,7 +538,7 @@ export default function TimingBeltLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(180, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -582,10 +581,10 @@ export default function TimingBeltLab() {
       const pd = project(d);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: computeShade(a, b, c, base),
@@ -626,14 +625,14 @@ export default function TimingBeltLab() {
       for (const p of pFront) dFront += p.depth;
       for (const p of pBack) dBack += p.depth;
       faces.push({
-        pts: pFront.map((p) => ({ x: p.x, y: p.y })),
+        pts: pFront.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dFront / pFront.length,
         fill: computeShade(front[0], front[1], front[2], faceBase),
         stroke: edgeStroke,
         lineWidth: 0.9,
       });
       faces.push({
-        pts: pBack.map((p) => ({ x: p.x, y: p.y })),
+        pts: pBack.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dBack / pBack.length,
         fill: computeShade(back[0], back[2], back[1], faceBase),
         stroke: edgeStroke,
@@ -821,17 +820,8 @@ export default function TimingBeltLab() {
     pushCylinderZ(loop.O2x, 0, Math.min(16, loop.R2 * 0.4), 11, 15, 20, steelBase, steelBase, edgeColor);
     pushCylinderZ(loop.O2x, 0, 8.2, -14, 19, 16, steelBase, steelBase, edgeColor);
 
-    // 深度排序绘制所有 3D 实体面
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.7);
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // ===== 3D 关键参数与紧/松边张力标注层 =====
     if (showLabels && !pureMode) {

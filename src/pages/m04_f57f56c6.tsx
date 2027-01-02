@@ -21,7 +21,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
-import { drawStudioBackdrop, fillAndSealFace } from "../render3d";
+import { drawStudioBackdrop, renderPolysZBuffer, smoothWheelZoom } from "../render3d";
 
 type MotionLaw = "constant_velocity" | "constant_accel" | "harmonic";
 
@@ -63,7 +63,7 @@ interface Projected {
 }
 
 interface Face3D {
-  pts: Array<{ x: number; y: number }>;
+  pts: Array<{ x: number; y: number; z: number }>;
   depth: number;
   fill: string;
   stroke?: string;
@@ -321,7 +321,7 @@ export default function CamMechanismLab() {
   const chartResizeRev = useCanvasResize(chartCanvasRef);
   useCanvasWheel(camCanvasRef, (e) => {
     e.preventDefault();
-    setCamZoom((prev) => Math.max(0.65, Math.min(1.85, prev * (e.deltaY > 0 ? 0.92 : 1.08))));
+    setCamZoom((prev) => smoothWheelZoom(prev, e.deltaY, e.deltaMode, 0.62, 2.8));
   });
   const draggingChartRef = useRef<boolean>(false);
   const draggingCamRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
@@ -394,7 +394,7 @@ export default function CamMechanismLab() {
 
     const project = (v: Vec3): Projected => {
       const p = toView(v);
-      const persp = cameraDist / Math.max(140, cameraDist - p.z * worldScale);
+      const persp = cameraDist / Math.max(cameraDist * 0.35, cameraDist - p.z);
       return {
         x: cx + p.x * worldScale * persp,
         y: cy - p.y * worldScale * persp,
@@ -444,10 +444,10 @@ export default function CamMechanismLab() {
       const sh = computeShade(a, b, c, base);
       faces.push({
         pts: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-          { x: pd.x, y: pd.y },
+          { x: pa.x, y: pa.y, z: pa.depth },
+          { x: pb.x, y: pb.y, z: pb.depth },
+          { x: pc.x, y: pc.y, z: pc.depth },
+          { x: pd.x, y: pd.y, z: pd.depth },
         ],
         depth: (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25,
         fill: sh.fill,
@@ -468,7 +468,7 @@ export default function CamMechanismLab() {
       for (const p of proj) dSum += p.depth;
       const sh = computeShade(verts[0], verts[1], verts[2], base);
       faces.push({
-        pts: proj.map((p) => ({ x: p.x, y: p.y })),
+        pts: proj.map((p) => ({ x: p.x, y: p.y, z: p.depth })),
         depth: dSum / proj.length,
         fill: sh.fill,
         stroke,
@@ -683,18 +683,8 @@ export default function CamMechanismLab() {
     }
     pushPoly(prevRing, springColor, edgeColor, 0.5);
 
-    // 按深度由远到近排序绘制所有 3D 实体面（Painter's Algorithm）
-    faces.sort((a, b) => a.depth - b.depth);
-    for (const f of faces) {
-      ctx.beginPath();
-      for (let i = 0; i < f.pts.length; i += 1) {
-        if (i === 0) ctx.moveTo(f.pts[i].x, f.pts[i].y);
-        else ctx.lineTo(f.pts[i].x, f.pts[i].y);
-      }
-      ctx.closePath();
-      ctx.fillStyle = f.fill;
-      fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
-    }
+    // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+    renderPolysZBuffer(ctx, cssW, cssH, dpr, faces, { largerZCloser: true, camDist: cameraDist });
 
     // 7. 3D 空间中的工程标注层（贴于凸轮前表面 z = camHalfT + 1.5）
     const zMark = camHalfT + 1.5;

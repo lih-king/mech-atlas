@@ -18,7 +18,7 @@ import {
   type ChangeEvent,
   type PointerEvent,
 } from "grok/canvas";
-import { drawStudioBackdrop, drawStudioCallout, fillAndSealFace, shadeStudioMetal } from "../render3d";
+import { drawStudioBackdrop, drawStudioCallout, renderPolysZBuffer, shadeStudioMetal, type ZPoly } from "../render3d";
 
 // ============================================================================
 // 1. 机构常量与运动学解算（严格阿克曼转向几何 + 标准渐开线/齿条节圆啮合）
@@ -353,34 +353,27 @@ function makeCapsulePoly(
   return pts;
 }
 
-// 渲染同一 Z 层内的所有多边形（按视角中心深度排序）
-function drawLayerFaces(
-  ctx: CanvasRenderingContext2D,
+// 将一批 Face3D 投影并写入共享场景 Z-Buffer 列表
+function pushFacesToZPolys(
+  out: ZPoly[],
   faces: Face3D[],
   project: (p: Vec3) => Projected,
   isDark: boolean
 ) {
-  const items = faces.map((f) => {
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    if (f.pts.length < 3) continue;
     const proj = f.pts.map(project);
-    let sumD = 0;
-    for (let i = 0; i < proj.length; i++) sumD += proj[i].depth;
-    return { f, proj, depth: sumD / proj.length };
-  });
-  items.sort((a, b) => a.depth - b.depth);
-
-  for (let i = 0; i < items.length; i++) {
-    const { f, proj } = items[i];
-    if (proj.length < 3) continue;
-    ctx.save();
-    if (f.alpha !== undefined && f.alpha < 1) ctx.globalAlpha = f.alpha;
-    ctx.beginPath();
-    ctx.moveTo(proj[0].x, proj[0].y);
-    for (let j = 1; j < proj.length; j++) ctx.lineTo(proj[j].x, proj[j].y);
-    ctx.closePath();
     const fill = shadeRGB(f.color, f.pts, f.metalness ?? 0.35, f.isCutFace, isDark);
-    const stroke = f.stroke ?? (isDark ? "rgba(15,23,42,0.28)" : "rgba(15,23,42,0.14)");
-    fillAndSealFace(ctx, fill, stroke, 0.65);
-    ctx.restore();
+    const stroke = f.stroke ?? (isDark ? "rgba(15,23,42,0.22)" : "rgba(15,23,42,0.12)");
+    out.push({
+      pts: proj.map((pt) => ({ x: pt.x, y: pt.y, z: pt.depth })),
+      fill,
+      alpha: f.alpha ?? 1,
+      stroke,
+      lineWidth: 0.65,
+      zBias: f.isCutFace ? 0.0008 : 0,
+    });
   }
 }
 
@@ -1865,14 +1858,17 @@ function renderSteering3D(
     }
   };
 
-  // 按当前相机视线远近动态排列三大子装配体（低角度侧面看时近侧车轮自然遮挡内部构件，永不反穿！）
-  const subAssemblies = [
-    { depth: project([-CHASSIS.kingpinX - 36, CHASSIS.kingpinY, 2]).depth, draw: drawLeftWheel },
-    { depth: project([0, 22, 0]).depth, draw: drawCenterAssembly },
-    { depth: project([CHASSIS.kingpinX + 36, CHASSIS.kingpinY, 2]).depth, draw: drawRightWheel },
-  ];
-  subAssemblies.sort((a, b) => a.depth - b.depth);
-  for (const sub of subAssemblies) sub.draw();
+  const sceneZPolys: ZPoly[] = [];
+  const drawLayerFaces = (_c: CanvasRenderingContext2D, faces: Face3D[], projFn: (p: Vec3) => Projected, dark: boolean) => {
+    pushFacesToZPolys(sceneZPolys, faces, projFn, dark);
+  };
+
+  // 全场景合并进单个 24-bit 硬件像素级 Z-Buffer（任意放大、任意 360° 角度零穿模！）
+  drawLeftWheel();
+  drawCenterAssembly();
+  drawRightWheel();
+  const dprGl = Math.min(2, window.devicePixelRatio || 1);
+  renderPolysZBuffer(ctx, w, h, dprGl, sceneZPolys, { largerZCloser: true, camDist: 1400 });
 
   // --------------------------------------------------------------------------
   // LAYER 5: 传动链路动态可视化（啮合点光晕 + 旋转/推拉速度矢量 + 四角非遮挡标注）

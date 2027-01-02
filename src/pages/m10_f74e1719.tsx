@@ -13,7 +13,6 @@ import {
   Text,
   Toggle,
   drawStudioBackdrop,
-  fillAndSealFace,
   shadeStudioMetal,
   useEffect,
   useMemo,
@@ -25,6 +24,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 interface BevelSystem {
   m: number;
@@ -610,19 +610,17 @@ export default function App() {
       buildBevelGear3D(true, sys.z1, sys.df1Angle, sys.da1Angle, theta1, steelRgb, steelToothRgb);
       buildBevelGear3D(false, sys.z2, sys.df2Angle, sys.da2Angle, theta2, bronzeRgb, bronzeToothRgb);
 
-      // 画家算法由远到近绘制所有 3D 面片（带亚像素封边）
-      faces.sort((a, b) => a.depth - b.depth);
-      for (let i = 0; i < faces.length; i += 1) {
-        const f = faces[i];
-        ctx.beginPath();
-        for (let j = 0; j < f.pts.length; j += 1) {
-          const pr = project(f.pts[j]);
-          if (j === 0) ctx.moveTo(pr.sx, pr.sy);
-          else ctx.lineTo(pr.sx, pr.sy);
-        }
-        ctx.closePath();
-        fillAndSealFace(ctx, f.fill, f.stroke, f.lineWidth ?? 0.8);
-      }
+      // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+      const zPolys: ZPoly[] = faces.map((f) => ({
+        pts: f.pts.map((pt) => {
+          const pr = project(pt);
+          return { x: pr.sx, y: pr.sy, z: pt.z };
+        }),
+        fill: f.fill,
+        stroke: f.stroke,
+        lineWidth: f.lineWidth,
+      }));
+      renderPolysZBuffer(ctx, W, H, dpr, zPolys, { largerZCloser: true, camDist });
 
       // ---------- 叠加层（一键纯净模式下全部隐藏） ----------
       if (!pureMode) {

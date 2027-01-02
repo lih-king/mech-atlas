@@ -9,7 +9,6 @@ import {
   Toggle,
   drawStudioBackdrop,
   drawStudioCallout,
-  fillAndSealFace,
   shadeStudioMetal,
   useEffect,
   useGrokTheme,
@@ -18,6 +17,7 @@ import {
   type CSSProperties,
   type ChangeEvent,
 } from "grok/canvas";
+import { renderPolysZBuffer, type ZPoly } from "../render3d";
 
 type Mode = "ringFixed" | "carrierFixed" | "sunFixed";
 type ViewId = "iso" | "front" | "side" | "cut";
@@ -841,32 +841,25 @@ export default function App() {
       light.y /= ll;
       light.z /= ll;
 
-      const drawn = faces.map((f) => {
+      const zPolys: ZPoly[] = [];
+      const dist = 220;
+      const dprGl = Math.min(window.devicePixelRatio || 1, 2);
+      for (const f of faces) {
         const vp = f.p.map((p) => rotatePoint(p, cam));
-        let z = 0;
-        for (const p of vp) z += p.z;
-        z /= vp.length;
         const n = faceNormal(vp);
-        const sortZ = z + (f.capBias && n.z > 0.08 ? f.capBias * n.z : 0);
-        return { f, vp, z: sortZ, n };
-      });
-      drawn.sort((a, b2) => a.z - b2.z);
-
-      for (const item of drawn) {
-        if (item.n.z < -0.38 && item.f.alpha > 0.95) continue;
-        const dist = 220;
-        ctx.beginPath();
-        item.vp.forEach((p, idx) => {
+        if (n.z < -0.38 && f.alpha > 0.95) continue;
+        const pts = vp.map((p) => {
           const persp = dist / Math.max(40, dist - p.z);
-          const x = cx + p.x * scale * cam.zoom * persp;
-          const y = cy - p.y * scale * cam.zoom * persp;
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+          return {
+            x: cx + p.x * scale * cam.zoom * persp,
+            y: cy - p.y * scale * cam.zoom * persp,
+            z: p.z,
+          };
         });
-        ctx.closePath();
-        const col = shadeStudioMetal(item.f.color, item.n.x, item.n.y, item.n.z, 0.44, true);
-        fillAndSealFace(ctx, col, undefined, undefined, item.f.alpha);
+        const col = shadeStudioMetal(f.color, n.x, n.y, n.z, 0.44, true);
+        zPolys.push({ pts, fill: col, alpha: f.alpha });
       }
+      renderPolysZBuffer(ctx, w, h, dprGl, zPolys, { largerZCloser: true, camDist: dist, drawStrokes: false });
       void shade;
       void light;
 

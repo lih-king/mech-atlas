@@ -3,6 +3,7 @@ import {
   useState, useEffect, useRef, useMemo, useGrokTheme,
 } from "grok/canvas";
 import type { CSSProperties, ChangeEvent, ReactNode } from "grok/canvas";
+import { renderPolysZBuffer, smoothWheelZoom, type ZPoly } from "../render3d";
 
 type V3 = [number, number, number];
 type V2 = [number, number];
@@ -832,9 +833,33 @@ function renderScene(ctx: CanvasRenderingContext2D, w: number, h: number, o: Sce
     items.push({ d, f });
   }
   items.sort((p, q) => q.d - p.d);
+
+  // 硬件 24-bit 像素级 Z-Buffer 光栅化（任意放大零穿模）
+  const zPolys: ZPoly[] = [];
+  const overlayItems: { f: Face; pts: Proj[] }[] = [];
   for (const it of items) {
     const f = it.f;
     const pts = f.pts.map(proj);
+    if (f.pts.length === 2) {
+      overlayItems.push({ f, pts });
+    } else {
+      const fill = f.metal ? shadeMetal(f, viewDir) : f.base ? shadeColor(f.base, f.n ?? [0, 0, 1]) : f.fill;
+      const stroke = f.metal && !o.ghost ? undefined : f.sw > 0 ? f.stroke : undefined;
+      zPolys.push({
+        pts: pts.map((p) => ({ x: p.x, y: p.y, z: p.d })),
+        fill,
+        alpha: f.alpha,
+        stroke,
+        lineWidth: f.sw,
+        zBias: f.bias !== 0 ? -f.bias * 0.004 : 0,
+      });
+      if (f.hatch) overlayItems.push({ f, pts });
+    }
+  }
+  const dprGl = Math.min(window.devicePixelRatio || 1, 2);
+  renderPolysZBuffer(ctx, w, h, dprGl, zPolys, { largerZCloser: false });
+
+  for (const { f, pts } of overlayItems) {
     ctx.globalAlpha = f.alpha;
     if (f.pts.length === 2) {
       ctx.strokeStyle = f.stroke;
@@ -846,21 +871,8 @@ function renderScene(ctx: CanvasRenderingContext2D, w: number, h: number, o: Sce
       ctx.lineTo(pts[1].x, pts[1].y);
       ctx.stroke();
       if (f.dash) ctx.setLineDash([]);
-    } else {
-      ctx.beginPath();
-      pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.closePath();
-      ctx.fillStyle = f.metal ? shadeMetal(f, viewDir) : f.base ? shadeColor(f.base, f.n ?? [0, 0, 1]) : f.fill;
-      ctx.fill();
-      if (f.hatch) drawHatch(ctx, pts.map((p) => [p.x, p.y] as V2), "rgba(190,255,230,0.85)");
-      if (f.metal && !o.ghost) {
-        ctx.strokeStyle = ctx.fillStyle as string;
-        ctx.lineWidth = 1;
-      } else {
-        ctx.strokeStyle = f.stroke;
-        ctx.lineWidth = f.sw;
-      }
-      ctx.stroke();
+    } else if (f.hatch) {
+      drawHatch(ctx, pts.map((p) => [p.x, p.y] as V2), "rgba(190,255,230,0.85)");
     }
     ctx.globalAlpha = 1;
   }
@@ -1135,8 +1147,7 @@ function ToolViewport(props: Omit<SceneOpts, "time"> & { onCam: (c: Cam) => void
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault();
       const cam = camRef.current;
-      const factor = e.deltaY > 0 ? 0.91 : 1.1;
-      const zoom = Math.max(0.5, Math.min(3, cam.zoom * factor));
+      const zoom = smoothWheelZoom(cam.zoom, e.deltaY, e.deltaMode, 0.5, 3.0);
       onCamRef.current({ yaw: cam.yaw, pitch: cam.pitch, zoom });
     };
     const onDbl = (): void => {
